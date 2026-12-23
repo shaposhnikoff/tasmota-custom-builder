@@ -4,6 +4,7 @@ import { issueURL, buildFirmware } from "./github.js";
 import { provision, settingsFrame } from "./settings.js";
 import { openFirmware, maxArchive } from "./firmware.js";
 import { flash } from "./flash.js";
+import { library, track } from "./library.js";
 
 const $ = id => document.getElementById(id);
 const preview = location.protocol === "file:";
@@ -154,20 +155,28 @@ function ready(result) {
 
 function setBusy(value) {
   busy = value;
+  $("recent").disabled = value;
   $("controls").disabled = $("confirm").disabled = $("private-fields").disabled = value;
   $("flash").disabled = value || !serial || !kit || !$("confirm").checked;
   $("progress").hidden = !value;
 }
 
-async function acquire(task) {
+function showRun(id) {
+  $("run").href = `https://github.com/shaposhnikoff/tasmota-custom-builder/actions/runs/${id}`;
+  $("run").hidden = false;
+}
+
+async function acquire(task, runId) {
   if (busy) return;
   clearResult();
+  if (runId) showRun(runId);
   setBusy(true);
   $("progress").removeAttribute("value");
   show("Подготовка…");
   $("result").scrollIntoView({ block: "nearest" });
   try {
     ready(await task());
+    $("result").scrollIntoView({ block: "nearest" });
   } catch (error) {
     show(error.message + ($("run").hidden ? "" : " Если архив готов, откройте его через «Из ZIP»."), "bad");
   } finally {
@@ -193,16 +202,28 @@ $("form").onsubmit = event => {
     teleperiod: custom ? $("teleperiod").value : "",
   };
   const repo = "https://github.com/shaposhnikoff/tasmota-custom-builder";
-  acquire(() => buildFirmware(token, inputs, (id, message, attempt) => {
-    $("run").href = `${repo}/actions/runs/${id}`;
-    $("run").hidden = false;
+  let stop;
+  let runId;
+  acquire(() => buildFirmware(token, inputs, (id, message, attempt, run) => {
+    runId = id;
+    showRun(id);
+    if (run?.status === "in_progress" && !stop) {
+      stop = track($("progress"), $("elapsed"), run, board);
+    }
+    if (attempt) {
+      stop?.();
+      $("progress").value = 0.97;
+    }
     if (inputs.save_as && attempt) {
       const name = inputs.save_as;
       $("saved").href = `${repo}/blob/profiles/${name}-${id}-${attempt}/profiles/${name}.json`;
       $("saved").hidden = false;
     }
     show(message);
-  }));
+  }).then(result => {
+    watch?.(runId);
+    return result;
+  }).finally(() => stop?.()));
 };
 
 $("issue").onclick = () => {
@@ -212,6 +233,7 @@ $("issue").onclick = () => {
     custom ? [...selected].sort() : [], custom ? $("teleperiod").value : "",
     custom ? $("name").value : "");
   window.open(url.href, "_blank", "noopener,noreferrer");
+  watch?.();
 };
 
 $("archive").onchange = () => {
@@ -321,3 +343,4 @@ $("preview").hidden = !preview;
 makeCards();
 renderFeatures();
 refresh();
+const watch = preview ? null : library(presets, acquire);

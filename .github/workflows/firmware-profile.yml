@@ -1,5 +1,5 @@
 name: Build owner issue
-run-name: Firmware · Issue #${{ github.event.issue.number }}
+run-name: "Firmware · Issue #${{ github.event.issue.number }} · ${{ startsWith(github.event.issue.title, '[firmware:esp8266]') && 'esp8266' || 'esp32' }}"
 
 on:
   issues:

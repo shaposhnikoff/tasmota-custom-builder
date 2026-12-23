@@ -25,6 +25,21 @@ p { margin: 6px 0; }
 .version, .chip { padding: 4px 9px; font: 13px/1.4 ui-monospace, monospace; border-radius: 6px; background: #2a2d30; }
 .version, .sub, footer, small { font-size: .86rem; color: var(--muted); }
 #preview { color: #ffbe98; margin-bottom: 18px; }
+#library { background: var(--panel); border: 1px solid var(--line); padding: 14px 18px; margin-bottom: 16px; border-radius: 14px; }
+#expand, #reload { padding: 4px 0; }
+#expand::before { content: "▸"; color: var(--accent); display: inline-block; margin-right: 9px; }
+#expand[aria-expanded=true]::before { transform: rotate(90deg); }
+#reload, .activity a { color: var(--accent); font-size: .86rem; }
+#feed-note:empty { display: none; }
+.activity, .build-row { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; }
+.build-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.build-row div, .activity strong { overflow-wrap: anywhere; min-width: 0; }
+.choose { font-size: .9rem; background: #383d40; padding: 9px 15px; }
+.activity progress { display: block; height: 10px; margin-top: 10px; }
+.activity small { font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: no-preference) {
+  progress[value]::-webkit-progress-value { transition: width .7s linear; }
+}
 fieldset { padding: 0; border: 0; min-width: 0; }
 .tabs { border-bottom: 1px solid var(--line); gap: 26px; margin-bottom: 24px; }
 button, input { font: inherit; color: inherit; border-radius: 9px; }

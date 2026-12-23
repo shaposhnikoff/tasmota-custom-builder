@@ -4,16 +4,30 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  workflow_run:
+    workflows: ["Build Tasmota", "Build owner issue"]
+    types: [completed]
+    branches: [main]
 
 permissions:
   contents: read
 
 concurrency:
   group: pages-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.actor.login == github.repository_owner &&
+        github.event.workflow_run.triggering_actor.login == github.repository_owner))
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -22,6 +36,9 @@ jobs:
       publish: ${{ env.PUBLISH }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
@@ -30,6 +47,11 @@ jobs:
           cd web
           npm ci --no-audit --no-fund
           npm run build
+      - name: Index verified main firmware archives
+        working-directory: web
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node publish.mjs
       - if: env.PUBLISH == 'true'
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
