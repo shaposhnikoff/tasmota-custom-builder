@@ -35,7 +35,8 @@ runs:
            ../upstream ../output/profile.json --overrides overrides.yaml --check) > output/user_config_override.h
         cp output/user_config_override.h upstream/tasmota/
         git -C upstream apply "$GITHUB_WORKSPACE/firmware/serial.patch"
-        cp firmware/serial_settings.h upstream/tasmota/tasmota_support/
+        # PlatformIO combines the sketches into tasmota/tasmota.ino.cpp.
+        cp firmware/serial_settings.h upstream/tasmota/
         case "$(jq -r .board output/profile.json)" in
           esp32) env_name=tasmota32 ;;
           esp8266) env_name=tasmota ;;
