@@ -59,16 +59,12 @@ jobs:
           } > tasmota/user_config_override.h
           cat tasmota/user_config_override.h
 
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.platformio
-          key: platformio-${{ runner.os }}-tasmota-v16.1.0
-
-      - name: Install PlatformIO
-        run: python -m pip install --disable-pip-version-check platformio
-
       - name: Build
-        run: platformio run -e "$TASMOTA_ENV"
+        run: |
+          docker run --rm \
+            -v "$PWD:/project" -w /project \
+            ghcr.io/shaposhnikoff/tasmota-builder:v16.1.0 \
+            platformio run -e "$TASMOTA_ENV"
 
       - name: Upload firmware
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
