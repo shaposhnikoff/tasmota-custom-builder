@@ -1,5 +1,5 @@
 name: Compile Tasmota
-description: Validate a manual or owner-merged profile and package the correct images
+description: Validate an owner-submitted profile and package the correct images
 runs:
   using: composite
   steps:
@@ -14,7 +14,6 @@ runs:
         version: "0.13.6"
     - name: Prepare profile and verify board headers
       env:
-        BRANCH: ${{ github.event.pull_request.head.ref }}
         SAVED: ${{ github.event.inputs.save_as }}
       shell: bash
       run: |
@@ -26,15 +25,17 @@ runs:
         elif [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
           (cd parser && uv run --locked --no-dev python -m tasmota_catalog.profile dispatch \
              ../upstream "$GITHUB_EVENT_PATH" --overrides overrides.yaml) > output/profile.json
+        elif [[ "$GITHUB_EVENT_NAME" == issues ]]; then
+          (cd parser && uv run --locked --no-dev python -m tasmota_catalog.profile issue \
+             ../upstream "$GITHUB_EVENT_PATH" --overrides overrides.yaml) > output/profile.json
         else
-          [[ "$GITHUB_EVENT_NAME" == pull_request && "$BRANCH" =~ ^firmware/issue-([1-9][0-9]*)$ ]] || exit 1
-          file="profiles/issue-${BASH_REMATCH[1]}.json"
-          test -f "$file" && test ! -L "$file" && test ! -L profiles || exit 1
-          cp "$file" output/profile.json
+          exit 1
         fi
         (cd parser && uv run --locked --no-dev python -m tasmota_catalog.profile header \
            ../upstream ../output/profile.json --overrides overrides.yaml --check) > output/user_config_override.h
         cp output/user_config_override.h upstream/tasmota/
+        git -C upstream apply "$GITHUB_WORKSPACE/firmware/serial.patch"
+        cp firmware/serial_settings.h upstream/tasmota/tasmota_support/
         case "$(jq -r .board output/profile.json)" in
           esp32) env_name=tasmota32 ;;
           esp8266) env_name=tasmota ;;

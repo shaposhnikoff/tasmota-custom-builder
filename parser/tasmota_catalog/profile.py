@@ -21,7 +21,8 @@ CHECK = re.compile(r"- \[([ xX])\] [^\n]+ \((USE_[A-Za-z0-9_]+)\)")
 def sections(body: str) -> dict[str, str]:
     """Validate stable Markdown headings and distinguish unset fields."""
     parts = re.split(r"^### (.+?)\s*$", body.replace("\r\n", "\n"), flags=re.M)
-    if parts[0].strip() or len(parts) != 1 + 2 * len(FIELDS) or set(parts[1::2]) != FIELDS:
+    expected = {"Preset", "Enable", "TelePeriod"} if "Preset" in parts[1::2] else FIELDS
+    if parts[0].strip() or len(parts) != 1 + 2 * len(expected) or set(parts[1::2]) != expected:
         raise ValueError("missing, unexpected or duplicate form heading")
     return {
         k: "" if v.strip() == "_No response_" else v.strip()
@@ -34,29 +35,29 @@ def flags(text: str) -> list[str]:
     return [item.strip() for item in text.split(",")] if text else []
 
 
-def read_dispatch(event: dict, version: str) -> dict:
-    """Limit immediate builds to published presets and browser switches."""
-    inputs = event["inputs"]
+def browser_profile(inputs: dict, version: str) -> dict:
+    """Limit browser requests to published presets and board-compatible switches."""
     board, preset = inputs["board"], inputs["preset"]
     enabled = flags(inputs.get("features", ""))
     if board not in BOARDS or set(inputs) - {
         "board",
         "preset",
         "features",
-        "save_as",
         "teleperiod",
+        "save_as",
     }:
         raise ValueError("unexpected build inputs")
-    name, period = inputs.get("save_as", ""), inputs.get("teleperiod", "")
-    if name and not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,39}", name):
+    save = inputs.get("save_as", "")
+    if save and not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,39}", save):
         raise ValueError("invalid profile name")
+    period = inputs.get("teleperiod", "")
     if period and (
         not re.fullmatch(r"[0-9]{1,4}", period)
         or not (int(period) == 0 or 10 <= int(period) <= 3600)
     ):
         raise ValueError("TelePeriod must be 0 or 10..3600")
     if preset != "custom":
-        if preset not in REGISTRY["presets"] or enabled or name or period:
+        if preset not in REGISTRY["presets"] or enabled or save or period:
             raise ValueError("expected an unmodified preset")
         enabled = REGISTRY["presets"][preset]["features"]
     for name in enabled:
@@ -75,15 +76,25 @@ def read_dispatch(event: dict, version: str) -> dict:
 
 
 def read_issue(event: dict, version: str) -> dict:
-    """Accept only a repository owner's own issue and edits."""
-    owner = event["repository"]["owner"]["login"]
+    """Only the repository owner can use a GitHub Issue to compile firmware."""
     issue = event["issue"]
-    if not owner or owner != event["sender"]["login"] or owner != issue["user"]["login"]:
+    owner = event["repository"]["owner"]["login"]
+    if not owner or issue["user"]["login"] != owner or event["sender"]["login"] != owner:
         raise ValueError("only the repository owner may request a build")
     match = re.match(r"^\[firmware:(esp32|esp8266)\](?:\s|$)", issue["title"])
     if not match:
         raise ValueError("invalid board prefix")
     fields = sections(issue["body"] or "")
+    if "Preset" in fields:
+        return browser_profile(
+            {
+                "board": match[1],
+                "preset": fields["Preset"],
+                "features": fields["Enable"],
+                "teleperiod": fields["TelePeriod"],
+            },
+            version,
+        )
     enabled = flags(fields["Enable"])
     for heading in ("Sensors", "Features"):
         for row in fields[heading].splitlines():
@@ -109,7 +120,7 @@ def read_issue(event: dict, version: str) -> dict:
 
 
 def validate_keys(profile: dict, catalog: dict) -> None:
-    """Check the complete profile shape again at the merge boundary."""
+    """Check the complete profile shape again before compilation."""
     keys = {"schemaVersion", "version", "board", "enable", "disable", "settings"}
     if type(profile["schemaVersion"]) is not int or profile["schemaVersion"] not in (1, 2):
         raise ValueError("unsupported profile schema")
@@ -230,7 +241,7 @@ def main() -> None:
         if args.command == "issue":
             data = read_issue(data, catalog["version"])
         elif args.command == "dispatch":
-            data = read_dispatch(data, catalog["version"])
+            data = browser_profile(data["inputs"], catalog["version"])
         profile = normalize(data, catalog)
         if args.command == "header" and profile != data:
             raise ValueError("review the sorted, fully expanded profile")

@@ -1,4 +1,4 @@
-"""Verify owner-only issue intake and strict profile-to-header conversion."""
+"""Verify author-submitted issues and strict profile-to-header conversion."""
 
 import json
 import subprocess
@@ -123,7 +123,7 @@ def test_issue_round_trip(tree: Path) -> None:
 @pytest.mark.parametrize(
     "invalid",
     [
-        event(user="visitor"),
+        event(user="other-editor"),
         event(board="esp32s3"),
         event(BODY.replace("60", "5")),
         event(BODY.replace("USE_IR_REMOTE", "USE_I2C")),
@@ -140,6 +140,22 @@ def test_invalid_issue(tree: Path, invalid: dict) -> None:
     result = cli(tree, "issue", invalid)
     assert result.returncode != 0 and not result.stdout
     assert "error:" in result.stderr and "Traceback" not in result.stderr
+
+
+def test_browser_request_is_owner_only(tree: Path) -> None:
+    """A visitor cannot trigger a build using a valid preset."""
+    request = event(
+        "### Preset\n\nbasic\n\n### Enable\n\n_No response_\n\n### TelePeriod\n\n_No response_",
+        user="visitor",
+    )
+    request["issue"]["user"]["login"] = "visitor"
+    assert cli(tree, "issue", request).returncode != 0
+    request["sender"]["login"] = request["issue"]["user"]["login"] = "owner"
+    result = cli(tree, "issue", request)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["preset"] == "basic"
+    request["issue"]["body"] = request["issue"]["body"].replace("_No response_", "USE_BMP", 1)
+    assert cli(tree, "issue", request).returncode != 0
 
 
 @pytest.mark.parametrize(

@@ -1,11 +1,13 @@
 """Exercise the pinned Tasmota tree when it is available locally or in CI."""
 
+import json
 import os
 from pathlib import Path
 
 import pytest
 import yaml
 
+from tasmota_catalog.browser import dependencies
 from tasmota_catalog.catalog import build_catalog
 from tasmota_catalog.preflight import add_baselines, check_profile
 from tasmota_catalog.profile import REGISTRY, normalize, read_issue, render
@@ -63,3 +65,10 @@ def test_board_specific_redefinitions() -> None:
         check_profile(source, profile, render(profile))
     profile["board"] = "esp8266"
     check_profile(source, profile, render(profile))
+
+
+def test_browser_dependencies_match_firmware() -> None:
+    """Make the web preview show the same implicit switches as the compiler."""
+    source = Path(os.environ["TASMOTA_SOURCE"])
+    catalog, _ = build_catalog(source, ROOT / "parser/overrides.yaml")
+    assert dependencies(catalog) == json.loads((ROOT / "web/dependencies.json").read_text())

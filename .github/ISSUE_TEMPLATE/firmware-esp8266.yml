@@ -1,11 +1,11 @@
 name: Firmware for ESP8266
-description: Prepare a Tasmota profile for ESP8266 and review it before building.
+description: Build Tasmota for ESP8266 from the owner's GitHub account.
 title: "[firmware:esp8266] "
 body:
   - type: markdown
     attributes:
       value: |
-        Keep the title prefix. Only the repository owner can request builds.
+        Owner only. Submitting this issue immediately starts a build without a pull request.
         Base includes Web UI, OTA, Wi-Fi, MQTT TLS, GPIO, relays, Rules and timers.
         Unchecked extras stay off unless required. This issue and profile are public.
         Never enter passwords, tokens, Wi-Fi credentials or raw header code.

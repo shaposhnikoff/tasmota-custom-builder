@@ -1,0 +1,16 @@
+--- a/tasmota/tasmota_support/support_tasmota.ino
++++ b/tasmota/tasmota_support/support_tasmota.ino
+@@ -1839,3 +1839,4 @@
++#include "serial_settings.h"
+ void SerialInput(void) {
+ #ifdef USE_XYZMODEM
+   if (XYZModemActive(TXMP_TASCONSOLE)) { return; }
+@@ -1960,6 +1961,8 @@
+       SetMinimumSeriallog();
+       if (serial_buffer_overrun) {
+         AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_COMMAND "Serial buffer overrun"));
++      } else if (!strncmp(TasmotaGlobal.serial_in_buffer, "TCB1", 4)) {
++        BuilderSerial(TasmotaGlobal.serial_in_buffer);
+       } else {
+         AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_COMMAND "%s"), TasmotaGlobal.serial_in_buffer);
+         ExecuteCommand(TasmotaGlobal.serial_in_buffer, SRC_SERIAL);
