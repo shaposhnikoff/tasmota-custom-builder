@@ -28,7 +28,19 @@ flowchart TD
     Header --> Patch["Add local USB setup before serial command logging"]
     Patch --> Build["Compile pinned Tasmota in the GHCR builder"]
     Build --> Artifact["Upload firmware, checksums, JSON and override"]
-    Artifact --> Verify["Verify ZIP, binary hashes and profile"]
+    Build --> Poll["Show run status and estimated elapsed progress"]
+    Poll --> Done{"Successful run?"}
+    Done -->|No| Logs["Show failure or cancellation and link to the run"]
+    Done -->|Yes| Wait["Wait for this run and attempt"]
+    Artifact --> Direct["Retrieve exact archive with owner authorization"]
+    Wait --> Direct
+    Direct -->|Available| Verify["Verify ZIP, binary hashes and profile"]
+    Direct -->|Redirect blocked| Index
+    Artifact --> Publish{"Successful owner build on main?"}
+    Publish -->|Yes| Pages["Pages checks digests and allowed archive files"]
+    Pages --> Index["Publish up to ten verified ZIPs and a JSON index"]
+    Index --> Choose["Select a ready build by run and attempt"]
+    Choose --> Verify
     Zip["Open trusted local ZIP"] --> Verify
     Verify --> Confirm{"USB write confirmed?"}
     Confirm -->|Yes| Match{"Chip, cores and flash size compatible?"}

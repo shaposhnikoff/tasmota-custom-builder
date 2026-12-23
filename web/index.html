@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://api.github.com https://*.blob.core.windows.net https://*.actions.githubusercontent.com https://objects.githubusercontent.com; img-src data:; form-action 'none'; base-uri 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://api.github.com https://*.blob.core.windows.net https://*.actions.githubusercontent.com https://objects.githubusercontent.com; img-src data:; form-action 'none'; base-uri 'none'">
   <title>Tasmota · Сборка и прошивка</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="style.css">
@@ -15,7 +15,16 @@
     <div class="brand"><svg aria-hidden="true" viewBox="0 0 40 40" width="38" height="38" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="8" y="8" width="24" height="24" rx="5"/><path d="M14 8V2M20 8V2M26 8V2M14 38v-6M20 38v-6M26 38v-6M8 14H2M8 20H2M8 26H2M38 14h-6M38 20h-6M38 26h-6M14 16h12M20 16v10"/></svg><h1>Tasmota</h1><span class="version">v16.1.0</span></div>
     <a href="https://github.com/shaposhnikoff/tasmota-custom-builder" target="_blank" rel="noopener">GitHub ↗</a>
   </header>
-  <div id="preview" hidden>Предпросмотр · Выберите профиль или откройте ZIP. Запуск сборки станет доступен после слияния PR.</div>
+  <div id="preview" hidden>Локальная копия · Выберите профиль или откройте ZIP. Для запуска сборки откройте GitHub Pages.</div>
+  <section id="library" hidden aria-label="Сборки на GitHub">
+    <div class="line">
+      <button type="button" id="expand" aria-controls="recent" aria-expanded="false">Готовые сборки</button>
+      <button type="button" id="reload">Обновить</button>
+    </div>
+    <div id="active"></div>
+    <p id="feed-note" role="status" class="sub"></p>
+    <fieldset id="recent" hidden></fieldset>
+  </section>
   <form id="form" autocomplete="off">
     <fieldset id="controls">
       <div class="tabs" id="tabs">
@@ -55,12 +64,12 @@
             <p class="sub">При прямой сборке с именем JSON сохранится в новой публичной ветке. Без имени — разовая сборка.</p>
           </div>
           <hr>
-          <p class="sub">Сборку запускает только владелец репозитория. Для прямого запуска нужен токен GitHub с правом записи Actions. Страница его не сохраняет.</p>
+          <p class="sub">Владелец может запустить сборку прямо здесь с токеном GitHub с правом записи Actions. Страница его не сохраняет. До 10 последних прошивок будут доступны всем.</p>
           <label for="token">Токен GitHub</label>
           <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…">
           <button class="primary" id="build" type="submit">Собрать</button>
           <button id="issue" type="button">Через GitHub без токена ↗</button>
-          <p class="sub">Откроется заполненная публичная Issue. Сборка начнётся сразу после её создания владельцем. Wi-Fi и MQTT настраиваются отдельно по USB.</p>
+          <p class="sub">Создайте публичную Issue в новой вкладке и вернитесь сюда. Ход сборки появится вверху. Wi-Fi и MQTT настраиваются отдельно по USB.</p>
         </aside>
       </div>
       <section id="import" hidden>
@@ -73,6 +82,7 @@
   <section id="result" hidden>
     <div class="line"><h2 id="status" role="status"></h2><a id="run" hidden target="_blank" rel="noopener">Журнал Actions ↗</a></div>
     <progress id="progress" max="1" hidden></progress>
+    <p id="elapsed" class="sub" hidden></p>
     <div id="ready" hidden>
       <p id="info"></p>
       <div id="downloads"></div>
