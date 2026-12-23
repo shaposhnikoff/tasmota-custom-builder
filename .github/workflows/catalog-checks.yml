@@ -5,6 +5,7 @@ on:
     paths:
       - 'parser/**'
       - 'web/**'
+      - 'firmware/**'
       - '.github/actions/compile/**'
       - '.github/workflows/build.yml'
       - '.github/ISSUE_TEMPLATE/firmware-*.yml'
@@ -15,6 +16,23 @@ permissions:
   contents: read
 
 jobs:
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Check the browser installer
+        working-directory: web
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+          npm run build
+
   catalog:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -34,6 +52,13 @@ jobs:
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
         with:
           version: "0.13.6"
+      - name: Check the serial hook against the pinned source
+        run: |
+          git -C upstream apply --check "$GITHUB_WORKSPACE/firmware/serial.patch"
+          for target in ESP8266 ESP32; do
+            c++ -std=c++17 -Wall -Wextra -Werror -D"$target" -DUSE_MQTT_TLS firmware/test_settings.cpp -o "$RUNNER_TEMP/test_settings"
+            "$RUNNER_TEMP/test_settings"
+          done
       - name: Lint, test and export catalog
         working-directory: parser
         env:
