@@ -1,0 +1,46 @@
+name: Firmware for ESP32
+description: Prepare a Tasmota profile for ESP32 and review it before building.
+title: "[firmware:esp32] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Keep the title prefix. Only the repository owner can request builds.
+        Unchecked options inherit Tasmota defaults. The profile and issue are public.
+        Never enter passwords, tokens, Wi-Fi credentials or raw header code.
+  - type: checkboxes
+    id: sensors
+    attributes:
+      label: Sensors
+      options:
+        - label: BME680 / BME688 (USE_BME68X)
+        - label: BMP280 / BME280 (USE_BMP)
+        - label: BH1750 (USE_BH1750)
+        - label: DS18B20 (USE_DS18x20)
+        - label: SCD40 / SCD41 (USE_SCD40)
+  - type: checkboxes
+    id: features
+    attributes:
+      label: Features
+      options:
+        - label: MQTT over TLS (USE_MQTT_TLS)
+        - label: WS2812 (USE_WS2812)
+        - label: Berry (USE_BERRY)
+  - type: input
+    id: enable
+    attributes:
+      label: Enable
+      description: Optional additional USE_ flags, separated by commas.
+      placeholder: USE_I2C, USE_SPI
+  - type: input
+    id: disable
+    attributes:
+      label: Disable
+      description: Optional USE_ flags to turn off, separated by commas.
+      placeholder: USE_WS2812
+  - type: input
+    id: telemetry
+    attributes:
+      label: TelePeriod
+      description: Optional default in seconds. Enter 0 to disable or 10 to 3600.
+      placeholder: "300"

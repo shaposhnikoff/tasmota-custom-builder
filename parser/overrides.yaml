@@ -1,0 +1,18 @@
+# Hand-reviewed presentation hints for Tasmota v16.1.0.
+USE_BMP:
+  title: BMP085 / BMP180 / BMP280 / BME280
+  interface: I2C
+USE_BME68X:
+  title: BME680 / BME688
+  interface: I2C
+USE_BH1750:
+  title: BH1750
+  interface: I2C
+USE_BERRY:
+  title: Berry
+  category: Scripting
+USE_MQTT_TLS:
+  title: MQTT over TLS
+  category: MQTT
+TELE_PERIOD:
+  title: Telemetry interval
