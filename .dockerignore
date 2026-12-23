@@ -1,0 +1,4 @@
+# All build inputs come from the pinned upstream checkout.
+**
+!Dockerfile
+!.dockerignore
