@@ -39,3 +39,5 @@
 - [ ] Check exact run selection, artifact integrity, chip compatibility and USB failure paths without writing to hardware.
 
 The stock form only emits positive defines. The stock ESP32 board header then enables its sensor bundle after the override. The expected result is a much smaller active switch set. Library compilation lines alone cannot establish what was linked.
+
+ESP32 run 51438499999 failed at link time. Without USE_WEBCLIENT_HTTPS the regular Arduino OTA updater references missing mbedTLS SHA-512 symbols. Restore Tasmota's HTTPClientLight OTA path for ESP32 and retest the binary. ESP8266 run 51438500175 succeeded with the 1 MB configuration.

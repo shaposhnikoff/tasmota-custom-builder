@@ -39,6 +39,13 @@ def test_manual_and_merged_builds_share_compiler() -> None:
     triggers = build["on"]["workflow_dispatch"]["inputs"]
     assert set(triggers["preset"]["options"]) == set(REGISTRY["presets"]) | {"custom"}
     job = build["jobs"]["build"]
+    save = build["jobs"]["save"]
+    assert "github.ref == 'refs/heads/main'" in save["if"]
+    assert "github.actor == github.repository_owner" in save["if"]
+    assert save["permissions"] == {"contents": "write"}
+    assert "write" not in build["permissions"].values()
+    assert "needs.save.outputs.commit" in job["steps"][0]["with"]["ref"]
+    assert "needs.save.result == 'success'" in job["if"]
     assert "github.actor == github.repository_owner" in job["if"]
     assert job["steps"][-1] == {"uses": "./.github/actions/compile"}
     action = (github / "actions/compile/action.yml").read_text()

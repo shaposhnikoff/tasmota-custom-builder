@@ -8,7 +8,7 @@ import yaml
 
 from tasmota_catalog.catalog import build_catalog
 from tasmota_catalog.preflight import add_baselines, check_profile
-from tasmota_catalog.profile import normalize, read_issue, render
+from tasmota_catalog.profile import REGISTRY, normalize, read_issue, render
 
 ROOT = Path(__file__).resolve().parents[2]
 pytestmark = pytest.mark.skipif("TASMOTA_SOURCE" not in os.environ, reason="supply TASMOTA_SOURCE")
@@ -41,6 +41,9 @@ def test_all_form_switches(board: str) -> None:
     assert catalog["version"] == "16.1.0" and not report["missingSources"]
     assert set(catalog["options"]["USE_BME68X"]["requires"]) == {"USE_BMP", "USE_I2C"}
     profile = normalize(read_issue(event, catalog["version"]), catalog)
+    switches = {k for k, v in REGISTRY["features"].items() if v.get("board", board) == board}
+    assert switches == set(read_issue(event, catalog["version"])["enable"])
+    assert len(switches) >= 50
     assert profile["board"] == board and profile["settings"] == {"TELE_PERIOD": 60}
     assert "USE_I2C" in profile["enable"] and ("USE_BERRY" in profile["enable"]) == (
         board == "esp32"

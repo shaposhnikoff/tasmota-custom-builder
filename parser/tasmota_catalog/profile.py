@@ -39,10 +39,24 @@ def read_dispatch(event: dict, version: str) -> dict:
     inputs = event["inputs"]
     board, preset = inputs["board"], inputs["preset"]
     enabled = flags(inputs.get("features", ""))
-    if board not in BOARDS or set(inputs) - {"board", "preset", "features"}:
+    if board not in BOARDS or set(inputs) - {
+        "board",
+        "preset",
+        "features",
+        "save_as",
+        "teleperiod",
+    }:
         raise ValueError("unexpected build inputs")
+    name, period = inputs.get("save_as", ""), inputs.get("teleperiod", "")
+    if name and not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,39}", name):
+        raise ValueError("invalid profile name")
+    if period and (
+        not re.fullmatch(r"[0-9]{1,4}", period)
+        or not (int(period) == 0 or 10 <= int(period) <= 3600)
+    ):
+        raise ValueError("TelePeriod must be 0 or 10..3600")
     if preset != "custom":
-        if preset not in REGISTRY["presets"] or enabled:
+        if preset not in REGISTRY["presets"] or enabled or name or period:
             raise ValueError("expected an unmodified preset")
         enabled = REGISTRY["presets"][preset]["features"]
     for name in enabled:
@@ -56,7 +70,7 @@ def read_dispatch(event: dict, version: str) -> dict:
         "preset": preset,
         "enable": enabled,
         "disable": [],
-        "settings": {},
+        "settings": {"TELE_PERIOD": int(period)} if period else {},
     }
 
 

@@ -15,11 +15,15 @@ runs:
     - name: Prepare profile and verify board headers
       env:
         BRANCH: ${{ github.event.pull_request.head.ref }}
+        SAVED: ${{ github.event.inputs.save_as }}
       shell: bash
       run: |
         set -euo pipefail
         mkdir output
-        if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+        if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && -n "$SAVED" ]]; then
+          [[ "$SAVED" =~ ^[a-z0-9][a-z0-9_-]{0,39}$ ]] || exit 1
+          cp "profiles/$SAVED.json" output/profile.json
+        elif [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
           (cd parser && uv run --locked --no-dev python -m tasmota_catalog.profile dispatch \
              ../upstream "$GITHUB_EVENT_PATH" --overrides overrides.yaml) > output/profile.json
         else

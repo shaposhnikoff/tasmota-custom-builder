@@ -51,6 +51,7 @@ HEADER = """#define TELE_PERIOD 300 // [TelePeriod] Telemetry (0 = disable, 10 -
 //#define USE_SDCARD
 //#define USE_SCRIPT
 #ifdef ESP32
+#define USE_WEBCLIENT_HTTPS
 #define USE_BERRY
 #endif
 #include "user_config_override.h"
