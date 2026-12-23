@@ -70,15 +70,10 @@ jobs:
       - name: Build
         run: platformio run -e "$TASMOTA_ENV"
 
-      - name: Publish firmware
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          TLS=$([ "${{ github.event.inputs.mqtt_tls }}" = "true" ] && echo tls || echo plain)
-          BERRY=$([ "${{ github.event.inputs.berry }}" = "true" ] && echo berry || echo nob)
-          TAG="build-${{ github.event.inputs.board }}-$TLS-$BERRY"
-          gh release create "$TAG" "build_output/firmware/$BIN_NAME" \
-            --title "Tasmota ${{ github.event.inputs.board }} ($TLS, $BERRY)" \
-            --notes "Built from Tasmota v16.1.0 on $(date -u +%Y-%m-%d)." \
-            --clobber
-          echo "Published release: $TAG"
+      - name: Upload firmware
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tasmota-${{ github.event.inputs.board }}-${{ github.event.inputs.mqtt_tls }}-${{ github.event.inputs.berry }}
+          path: build_output/firmware/${{ env.BIN_NAME }}
+          retention-days: 1
+          if-no-files-found: error
