@@ -1,0 +1,13 @@
+{
+  "name": "tasmota-custom-builder-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "esptool-js": "0.7.1",
+    "js-md5": "0.8.3"
+  }
+}

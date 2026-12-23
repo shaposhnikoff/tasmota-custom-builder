@@ -1,0 +1,60 @@
+:root {
+  color-scheme: dark;
+  --bg: #0b0b0c;
+  --fg: #ece8e0;
+  --muted: #a5a29b;
+  --line: #4a4844;
+  --accent: #ff6a2e;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 400 19px/1.45 "Roboto Condensed", system-ui, sans-serif;
+}
+main { max-width: 760px; margin: 0 auto; padding: 48px 20px 64px; }
+h1 { margin: 0 0 12px; font-size: 40px; line-height: 1.1; }
+h2 { margin: 32px 0 12px; font-size: 24px; line-height: 1.2; }
+p { margin: 0 0 8px; }
+.note, footer { color: var(--muted); font-size: 17px; }
+form { margin-top: 32px; }
+fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.row { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px 20px; margin-bottom: 8px; }
+label { display: block; margin-bottom: 6px; font-weight: 700; }
+input:not([type="checkbox"]), select {
+  width: 100%;
+  height: 48px;
+  padding: 0 12px;
+  border: 2px solid var(--line);
+  border-radius: 4px;
+  background: #161617;
+  color: inherit;
+  font: inherit;
+}
+.check { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 0; font-weight: 400; cursor: pointer; }
+.check input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
+code { color: #ff8453; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+button {
+  width: 100%;
+  min-height: 60px;
+  margin-top: 28px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--accent);
+  color: var(--bg);
+  font: 700 22px/1.2 "Roboto Condensed", system-ui, sans-serif;
+  cursor: pointer;
+}
+button:hover:not(:disabled) { background: #ff8453; }
+button:disabled { background: #33322f; color: var(--muted); cursor: default; }
+section { margin-top: 24px; }
+progress { width: 100%; height: 12px; appearance: none; border: 0; background: #33322f; }
+progress::-webkit-progress-bar { background: #33322f; }
+progress::-webkit-progress-value { background: var(--accent); }
+#status, #flash-status { margin-top: 12px; font-size: 22px; font-weight: 700; }
+#status[data-kind="bad"], #flash-status[data-kind="bad"] { color: #ff8a57; }
+pre { max-height: 280px; margin: 0; padding: 12px; overflow: auto; background: #161617; font: 14px/1.5 ui-monospace, monospace; white-space: pre-wrap; }
+footer { margin-top: 32px; }
