@@ -1,3 +1,4 @@
+import { unzipSync } from "fflate";
 import { flash } from "./flash.js";
 
 const OWNER = "shaposhnikoff";
@@ -73,6 +74,21 @@ async function waitForRun(token, startedAt) {
   throw new Error("Не дождались завершения сборки (таймаут)");
 }
 
+async function downloadArtifact(run, token) {
+  const data = await api(`/repos/${OWNER}/${REPO}/actions/runs/${run.id}/artifacts`, "GET", token);
+  const artifact = data.artifacts.find((a) => !a.expired);
+  if (!artifact) throw new Error("Артефакт не найден");
+  const response = await fetch(`${API}/repos/${OWNER}/${REPO}/actions/artifacts/${artifact.id}/zip`, {
+    headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" },
+  });
+  if (!response.ok) throw new Error(`Скачивание артефакта: HTTP ${response.status}`);
+  const zip = new Uint8Array(await response.arrayBuffer());
+  const files = unzipSync(zip);
+  const name = Object.keys(files).find((n) => n.endsWith(".bin"));
+  if (!name) throw new Error(".bin не найден в артефакте");
+  return files[name];
+}
+
 async function runBuild(event) {
   event.preventDefault();
   const board = $("board").value;
@@ -85,8 +101,6 @@ async function runBuild(event) {
   }
   localStorage.setItem("github-token", token);
 
-  const tag = `build-${board}-${mqttTls ? "tls" : "plain"}-${berry ? "berry" : "nob"}`;
-  const binName = board === "esp8266" ? "tasmota.bin" : "tasmota32.bin";
   firmwareChip = board;
 
   log.textContent = "";
@@ -105,14 +119,11 @@ async function runBuild(event) {
     logLine("Сборка запущена в GitHub Actions");
 
     const startedAt = new Date(Date.now() - 1000);
-    await waitForRun(token, startedAt);
+    const run = await waitForRun(token, startedAt);
     show("Сборка завершена. Скачиваю прошивку…", "ok");
 
-    const url = `https://github.com/${OWNER}/${REPO}/releases/download/${tag}/${binName}`;
-    const response = await fetch(url);
-    if (!response.ok) throw new Error(`Не удалось скачать ${binName}: HTTP ${response.status}`);
-    firmware = new Uint8Array(await response.arrayBuffer());
-    logLine(`Скачано: ${binName} (${firmware.length} байт)`);
+    firmware = await downloadArtifact(run, token);
+    logLine(`Скачано: прошивка (${firmware.length} байт)`);
 
     progress.value = 1;
     show("Готово. Подключите устройство и нажмите «Подключить и прошить»", "ok");
