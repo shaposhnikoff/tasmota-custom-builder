@@ -11,7 +11,7 @@ uv run --locked ruff check .
 uv run --locked ruff format --check .
 ```
 
-Without `TASMOTA_SOURCE`, pytest skips the three upstream integration cases. Tests that exercise preflight require a host C++ preprocessor. Catalog checks in GitHub Actions fetch the pinned sources, run the suite and upload both JSON files.
+Without `TASMOTA_SOURCE`, pytest skips the upstream integration cases. Tests that exercise preflight require a host C++ preprocessor. Catalog checks in GitHub Actions fetch the pinned sources, run the suite and upload both JSON files.
 
 ## Catalog
 
@@ -21,15 +21,17 @@ Without `TASMOTA_SOURCE`, pytest skips the three upstream integration cases. Tes
 - `overrides.yaml` supplies reviewed titles, categories, interface and unit hints, or explicit links to existing options. Unknown fields and references fail validation.
 - `report.json` lists counts, absent sources, expressions, repeated declarations and uncertain guards. The catalog is intended for the upstream tree. Known credentials are masked, but a customized header may still contain private data in other fields or comments.
 
-## Request a firmware build
+## Owner-only firmware builds
 
-1. The repository owner opens **Firmware for ESP32** or **Firmware for ESP8266**. Keep the title prefix and the five Markdown headings. Issues and tracked profiles are public. Keep credentials and arbitrary code out of both.
-2. Select common switches or type comma-separated, case-sensitive, valueless `USE_*` names in **Enable** and **Disable**. Unchecked boxes inherit defaults. TelePeriod is the only scalar accepted by the issue flow in this version. It sets the initial default for a new device. Existing flash settings may take precedence.
-3. The workflow validates the owner and payload, resolves dependencies and checks the headers. It creates a branch `firmware/issue-N` and a PR containing `profiles/issue-N.json`. Editing the open issue regenerates this file. If a check fails, review the failed run before merging an earlier revision. The repository must allow GitHub Actions to create pull requests.
-4. Review the profile. Firmware compilation starts only after the owner merges its same-repository PR into `main`. Closing without merging skips the build. The workflow reads the exact merge commit and validates the profile a second time.
-5. Download the seven-day artifact from the **Firmware profile** run. It contains the profile, override, checksums and firmware. ESP32 includes a separate factory image for a clean installation. The existing manual web workflow remains independent.
+The browser and both Issue Forms share the pinned catalog. The dispatch and issue workflows check the repository owner and triggering actor. The issue path also checks the author and sender. Only newly opened owner issues start builds. A pull request never starts firmware compilation.
 
-For local reproduction, use a saved GitHub issues event and the reviewed profile.
+The five presets and browser switches live in `presets.json`. The compiler expands dependencies independently of the page. Regenerate the dependency preview with `uv run --locked python -m tasmota_catalog.browser "$TASMOTA_SOURCE" > ../web/dependencies.json`. CI checks the preview and board-specific Issue Forms against the registry.
+
+Schema 2 starts from a working base and resets unselected valueless feature defaults. The ESP32 stock feature bundle is disabled before the board header. Mandatory board features are made explicit in the profile. The ESP8266 target uses the 1 MB board macro. The advanced Issue Forms also allow comma-separated valueless flags in Enable and Disable. The only scalar input is TelePeriod (0 or 10 to 3600). Keep credentials out of public profiles.
+
+A named manual build commits just the JSON to a new branch and revalidates that commit. Issue and unnamed builds package the JSON in the artifact. Both paths use the same pinned toolchain, override, serial setup patch and checksums. See the [owner instructions](../README.md).
+
+For local reproduction, use a saved GitHub issues event and the generated profile.
 
 ```sh
 uv run --locked python -m tasmota_catalog.profile issue "$TASMOTA_SOURCE" event.json --overrides overrides.yaml --check

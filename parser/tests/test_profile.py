@@ -1,4 +1,4 @@
-"""Verify owner-only issue intake and strict profile-to-header conversion."""
+"""Verify author-submitted issues and strict profile-to-header conversion."""
 
 import json
 import subprocess
@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 import yaml
+
+from tasmota_catalog.profile import REGISTRY
 
 ROOT = Path(__file__).resolve().parents[2]
 BODY = """### Sensors
@@ -38,8 +40,18 @@ HEADER = """#define TELE_PERIOD 300 // [TelePeriod] Telemetry (0 = disable, 10 -
 //#define USE_MQTT_TLS
 #define USE_IR_REMOTE
 #define USE_RULES
+#define USE_WEBSERVER
+#define USE_UNISHOX_COMPRESSION
+#define USE_TIMERS
+#define USE_TIMERS_WEB
+#define USE_MQTT_TLS_ECDSA
+#define USE_MQTT_TLS_SHA384
+//#define USE_PING
+//#define USE_SPI
+//#define USE_SDCARD
 //#define USE_SCRIPT
 #ifdef ESP32
+#define USE_WEBCLIENT_HTTPS
 #define USE_BERRY
 #endif
 #include "user_config_override.h"
@@ -98,7 +110,7 @@ def test_issue_round_trip(tree: Path) -> None:
     assert issue.returncode == 0, issue.stderr
     profile = json.loads(issue.stdout)
     assert profile["board"] == "esp8266"
-    assert profile["enable"] == ["USE_BME68X", "USE_BMP", "USE_I2C", "USE_MQTT_TLS"]
+    assert set(profile["enable"]) == set(REGISTRY["base"]) | {"USE_BME68X", "USE_BMP", "USE_I2C"}
     assert profile["disable"] == ["USE_IR_REMOTE"]
     result = cli(tree, "header", profile)
     assert result.returncode == 0, result.stderr
@@ -111,7 +123,7 @@ def test_issue_round_trip(tree: Path) -> None:
 @pytest.mark.parametrize(
     "invalid",
     [
-        event(user="visitor"),
+        event(user="other-editor"),
         event(board="esp32s3"),
         event(BODY.replace("60", "5")),
         event(BODY.replace("USE_IR_REMOTE", "USE_I2C")),
@@ -128,6 +140,22 @@ def test_invalid_issue(tree: Path, invalid: dict) -> None:
     result = cli(tree, "issue", invalid)
     assert result.returncode != 0 and not result.stdout
     assert "error:" in result.stderr and "Traceback" not in result.stderr
+
+
+def test_browser_request_is_owner_only(tree: Path) -> None:
+    """A visitor cannot trigger a build using a valid preset."""
+    request = event(
+        "### Preset\n\nbasic\n\n### Enable\n\n_No response_\n\n### TelePeriod\n\n_No response_",
+        user="visitor",
+    )
+    request["issue"]["user"]["login"] = "visitor"
+    assert cli(tree, "issue", request).returncode != 0
+    request["sender"]["login"] = request["issue"]["user"]["login"] = "owner"
+    result = cli(tree, "issue", request)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["preset"] == "basic"
+    request["issue"]["body"] = request["issue"]["body"].replace("_No response_", "USE_BMP", 1)
+    assert cli(tree, "issue", request).returncode != 0
 
 
 @pytest.mark.parametrize(
@@ -165,4 +193,6 @@ def test_real_form_fields_match_parser(tree: Path, board: str) -> None:
         sections.append(f"### {attrs['label']}\n\n{value}")
     result = cli(tree, "issue", event("\r\n\r\n".join(sections), board))
     assert result.returncode == 0, result.stderr
-    assert json.loads(result.stdout)["enable"] == []
+    assert set(json.loads(result.stdout)["enable"]) == set(
+        REGISTRY["base"] + REGISTRY["required"][board]
+    )

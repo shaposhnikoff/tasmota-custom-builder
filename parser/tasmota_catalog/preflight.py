@@ -8,7 +8,7 @@ from pathlib import Path
 
 from .catalog import PROFILES
 
-PLATFORM = {"esp32": ["-DESP32", "-DFIRMWARE_TASMOTA32"], "esp8266": ["-DESP8266"]}
+PLATFORM = {"esp32": ["-DESP32", "-DFIRMWARE_TASMOTA32"], "esp8266": ["-DESP8266", "-DESP8266_1M"]}
 
 
 def macros(source: Path, board: str, override: str = "") -> dict[str, str]:

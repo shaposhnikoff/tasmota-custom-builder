@@ -1,170 +1,323 @@
-import { unzipSync } from "fflate";
+import registry from "../parser/presets.json";
+import { dependencyReasons } from "./dependencies.js";
+import { issueURL, buildFirmware } from "./github.js";
+import { provision, settingsFrame } from "./settings.js";
+import { openFirmware, maxArchive } from "./firmware.js";
 import { flash } from "./flash.js";
 
-const OWNER = "shaposhnikoff";
-const REPO = "tasmota-custom-builder";
-const WORKFLOW = "build.yml";
-const API = "https://api.github.com";
+const $ = id => document.getElementById(id);
+const preview = location.protocol === "file:";
+const serial = !!navigator.serial && window.isSecureContext;
+const { presets, features } = registry;
+let mode = "preset";
+let board = "esp32";
+let preset = "basic";
+let kit;
+let busy = false;
+const selected = new Set();
+const urls = [];
 
-const $ = (id) => document.getElementById(id);
-const form = $("form");
-const buildBtn = $("build");
-const flashBtn = $("flash");
-const status = $("status");
-const flashStatus = $("flash-status");
-const progress = $("progress");
-const log = $("log");
+function element(tag, text, className = "") {
+  const el = document.createElement(tag);
+  el.textContent = text;
+  el.className = className;
+  return el;
+}
 
-let firmware = null;
-let firmwareChip = "esp32";
+function pressed(id, key, value) {
+  for (const button of $(id).querySelectorAll("button")) {
+    button.setAttribute("aria-pressed", String(button.dataset[key] === value));
+  }
+}
+
+function clearResult() {
+  kit = null;
+  for (const url of urls.splice(0)) URL.revokeObjectURL(url);
+  $("downloads").replaceChildren();
+  for (const id of ["result", "ready", "progress", "run", "saved", "setup"]) $(id).hidden = true;
+  $("settings").reset();
+  $("setup").open = false;
+  $("setup-status").textContent = "";
+  $("confirm").checked = false;
+  $("flash").disabled = true;
+  $("log").textContent = $("flash-status").textContent = "";
+}
+
+function makeCards() {
+  for (const [tier, title] of [["minimal", "Минимальные"], ["medium", "Средние"]]) {
+    $("presets").append(element("h3", title));
+    for (const [id, item] of Object.entries(presets)) {
+      if (item.tier !== tier) continue;
+      const button = element("button", "", "card");
+      button.type = "button";
+      button.dataset.preset = id;
+      const text = element("span", item.title);
+      const names = item.features.map(flag => features[flag].label);
+      text.append(element("small", names.join(" · ") || "Базовая прошивка без дополнительных драйверов"));
+      button.append(text);
+      button.onclick = () => { preset = id; refresh(); };
+      $("presets").append(button);
+    }
+  }
+}
+
+function renderFeatures() {
+  const query = $("search").value.trim().toLowerCase();
+  const groups = new Map();
+  $("features").replaceChildren();
+  for (const [key, item] of Object.entries(features)) {
+    if (item.board && item.board !== board) continue;
+    if (!`${key} ${item.label} ${item.group}`.toLowerCase().includes(query)) continue;
+    if (!groups.has(item.group)) {
+      const details = element("details", "");
+      details.open = !!query || groups.size === 0;
+      const grid = element("div", "", "options");
+      details.append(element("summary", item.group), grid);
+      $("features").append(details);
+      groups.set(item.group, grid);
+    }
+    const label = element("label", "", "check");
+    label.title = key;
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.checked = selected.has(key);
+    input.onchange = () => {
+      if (input.checked) selected.add(key);
+      else selected.delete(key);
+      refresh();
+    };
+    label.append(input, item.label);
+    groups.get(item.group).append(label);
+  }
+  $("nothing").hidden = groups.size > 0;
+}
+
+function refresh() {
+  clearResult();
+  const custom = mode === "custom";
+  const zip = mode === "zip";
+  pressed("tabs", "mode", mode);
+  pressed("boards", "board", board);
+  pressed("presets", "preset", preset);
+  $("configure").hidden = zip;
+  $("import").hidden = !zip;
+  $("presets").hidden = custom;
+  $("custom").hidden = $("save-fields").hidden = !custom;
+  $("token").disabled = $("build").disabled = $("issue").disabled = preview || zip;
+  $("build").textContent = custom && $("name").value ? "Сохранить и собрать" : "Собрать";
+  $("teleperiod").disabled = $("name").disabled = !custom || zip;
+  $("title").textContent = custom ? "Своя прошивка" : presets[preset].title;
+  $("board-hint").textContent = board === "esp32" ? "Классический двухъядерный ESP32, Flash от 4 МБ" : "ESP8266, Flash от 1 МБ";
+  $("mandatory").textContent = board === "esp32" ? "Для ESP32 также включены HTTPS-клиент, SPI, SD и Ping." : "";
+  const keys = custom ? Array.from(selected) : presets[preset].features;
+  const count = Object.values(features).filter(item => !item.board || item.board === board).length;
+  $("count").textContent = `Выбрано ${selected.size} из ${count}`;
+  $("extras").replaceChildren(...keys.map(key => element("span", features[key].label, "chip")));
+  if (!keys.length) $("extras").append(element("span", "Только базовые функции", "sub"));
+  for (const [flag, sources] of dependencyReasons(keys)) {
+    const names = sources.map(key => features[key].label).join(", ");
+    $("extras").append(element("small", `Добавим ${flag.slice(4)} для ${names}`));
+  }
+  $("copy").hidden = custom;
+}
 
 function show(text, kind = "") {
-  status.textContent = text;
-  status.dataset.kind = kind;
+  $("result").hidden = false;
+  $("status").textContent = text;
+  $("status").dataset.kind = kind;
 }
 
-function flashShow(text, kind = "") {
-  flashStatus.textContent = text;
-  flashStatus.dataset.kind = kind;
+function download(text, name, bytes) {
+  const link = element("a", text);
+  link.href = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
+  urls.push(link.href);
+  link.download = name;
+  $("downloads").append(link);
 }
 
-function logLine(text) {
-  log.append(`${text}\n`);
-  log.scrollTop = log.scrollHeight;
+function ready(result) {
+  kit = result;
+  const { profile, usb, ota } = kit;
+  const title = presets[profile.preset]?.title ?? "Своя прошивка";
+  show(`${profile.board.toUpperCase()} · ${title}`, "ok");
+  $("ready").hidden = false;
+  $("info").textContent = `Tasmota ${profile.version} · USB · ${usb.name} · ${usb.data.length.toLocaleString("ru")} байт · SHA-256 проверена`;
+  $("flags").textContent = profile.enable.join("\n");
+  download(usb === ota ? "Скачать BIN для USB и OTA" : "Скачать OTA", ota.name, ota.data);
+  if (usb !== ota) download("Скачать Factory для USB", usb.name, usb.data);
+  download("Профиль JSON", "profile.json", JSON.stringify(profile, null, 2));
+  $("warning").hidden = $("flash").hidden = $("setup").hidden = !serial;
+  $("support").textContent = serial
+    ? "Подключите плату по USB. Сохраните резервную копию настроек. Полное стирание памяти отключено."
+    : "Для прошивки откройте страницу в Chrome или Edge на компьютере с поддержкой Web Serial.";
 }
 
-async function api(path, method, token, body) {
-  const response = await fetch(`${API}${path}`, {
-    method,
-    headers: {
-      Authorization: `Bearer ${token}`,
-      Accept: "application/vnd.github+json",
-      "X-GitHub-Api-Version": "2022-11-28",
-      ...(body ? { "Content-Type": "application/json" } : {}),
-    },
-    ...(body ? { body: JSON.stringify(body) } : {}),
-  });
-  if (!response.ok) {
-    const text = await response.text();
-    throw new Error(`GitHub API ${response.status}: ${text.slice(0, 200)}`);
+function setBusy(value) {
+  busy = value;
+  $("controls").disabled = $("confirm").disabled = $("private-fields").disabled = value;
+  $("flash").disabled = value || !serial || !kit || !$("confirm").checked;
+  $("progress").hidden = !value;
+}
+
+async function acquire(task) {
+  if (busy) return;
+  clearResult();
+  setBusy(true);
+  $("progress").removeAttribute("value");
+  show("Подготовка…");
+  $("result").scrollIntoView({ block: "nearest" });
+  try {
+    ready(await task());
+  } catch (error) {
+    show(error.message + ($("run").hidden ? "" : " Если архив готов, откройте его через «Из ZIP»."), "bad");
+  } finally {
+    setBusy(false);
   }
-  if (response.status === 204) return null;
-  return response.json();
 }
 
-async function waitForRun(token, startedAt) {
-  // Poll for the newest workflow_dispatch run created after our trigger.
-  for (let i = 0; i < 60; i++) {
-    const data = await api(
-      `/repos/${OWNER}/${REPO}/actions/workflows/${WORKFLOW}/runs?event=workflow_dispatch&per_page=5`,
-      "GET", token,
-    );
-    const run = data.workflow_runs.find((r) => new Date(r.created_at) >= startedAt);
-    if (run && ["completed", "failure", "cancelled"].includes(run.status)) {
-      if (run.conclusion !== "success") {
-        throw new Error(`Сборка завершилась: ${run.conclusion}. Откройте журнал GitHub.`);
-      }
-      return run;
-    }
-    if (run) {
-      show(`Сборка: ${run.status}…`, "ok");
-    }
-    await new Promise((resolve) => setTimeout(resolve, 15000));
-  }
-  throw new Error("Не дождались завершения сборки (таймаут)");
-}
-
-async function downloadArtifact(run, token) {
-  const data = await api(`/repos/${OWNER}/${REPO}/actions/runs/${run.id}/artifacts`, "GET", token);
-  const artifact = data.artifacts.find((a) => !a.expired);
-  if (!artifact) throw new Error("Артефакт не найден");
-  const response = await fetch(`${API}/repos/${OWNER}/${REPO}/actions/artifacts/${artifact.id}/zip`, {
-    headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" },
-  });
-  if (!response.ok) throw new Error(`Скачивание артефакта: HTTP ${response.status}`);
-  const zip = new Uint8Array(await response.arrayBuffer());
-  const files = unzipSync(zip);
-  const name = Object.keys(files).find((n) => n.endsWith(".bin"));
-  if (!name) throw new Error(".bin не найден в артефакте");
-  return files[name];
-}
-
-async function runBuild(event) {
+$("form").onsubmit = event => {
   event.preventDefault();
-  const board = $("board").value;
-  const mqttTls = $("mqtt_tls").checked;
-  const berry = $("berry").checked;
+  if (preview || mode === "zip" || busy) return;
+  const custom = mode === "custom";
   const token = $("token").value.trim();
   if (!token) {
-    show("Введите персональный токен GitHub", "bad");
+    show("Введите токен GitHub или используйте кнопку «Через GitHub без токена».", "bad");
+    $("token").focus();
     return;
   }
-  localStorage.setItem("github-token", token);
+  $("token").value = "";
+  const inputs = {
+    board, preset: custom ? "custom" : preset,
+    features: custom ? [...selected].sort().join(",") : "",
+    save_as: custom ? $("name").value : "",
+    teleperiod: custom ? $("teleperiod").value : "",
+  };
+  const repo = "https://github.com/shaposhnikoff/tasmota-custom-builder";
+  acquire(() => buildFirmware(token, inputs, (id, message, attempt) => {
+    $("run").href = `${repo}/actions/runs/${id}`;
+    $("run").hidden = false;
+    if (inputs.save_as && attempt) {
+      const name = inputs.save_as;
+      $("saved").href = `${repo}/blob/profiles/${name}-${id}-${attempt}/profiles/${name}.json`;
+      $("saved").hidden = false;
+    }
+    show(message);
+  }));
+};
 
-  firmwareChip = board;
+$("issue").onclick = () => {
+  if (preview || busy || mode === "zip" || !$("form").reportValidity()) return;
+  const custom = mode === "custom";
+  const url = issueURL(board, custom ? "custom" : preset,
+    custom ? [...selected].sort() : [], custom ? $("teleperiod").value : "",
+    custom ? $("name").value : "");
+  window.open(url.href, "_blank", "noopener,noreferrer");
+};
 
-  log.textContent = "";
-  progress.hidden = false;
-  progress.value = 0;
-  buildBtn.disabled = true;
-  flashBtn.disabled = true;
-  $("flash-section").hidden = true;
+$("archive").onchange = () => {
+  const file = $("archive").files[0];
+  $("archive").value = "";
+  if (file) acquire(async () => {
+    if (file.size > maxArchive) throw new Error("Слишком большой архив");
+    return openFirmware(new Uint8Array(await file.arrayBuffer()));
+  });
+};
 
-  try {
-    show("Запускаю сборку…");
-    await api(`/repos/${OWNER}/${REPO}/actions/workflows/${WORKFLOW}/dispatches`, "POST", token, {
-      ref: "main",
-      inputs: { board, mqtt_tls: String(mqttTls), berry: String(berry) },
-    });
-    logLine("Сборка запущена в GitHub Actions");
-
-    const startedAt = new Date(Date.now() - 1000);
-    const run = await waitForRun(token, startedAt);
-    show("Сборка завершена. Скачиваю прошивку…", "ok");
-
-    firmware = await downloadArtifact(run, token);
-    logLine(`Скачано: прошивка (${firmware.length} байт)`);
-
-    progress.value = 1;
-    show("Готово. Подключите устройство и нажмите «Подключить и прошить»", "ok");
-    $("flash-section").hidden = false;
-    flashBtn.disabled = false;
-  } catch (error) {
-    console.error(error);
-    logLine(error.message);
-    show(`Ошибка: ${error.message}`, "bad");
-  } finally {
-    buildBtn.disabled = false;
-  }
+function explain(error) {
+  if (error.name === "NotFoundError") return "Порт не выбран. Выберите плату ещё раз.";
+  if (error.name === "NetworkError") return "Проверьте кабель и закройте другие программы, использующие порт.";
+  if (/connect|sync|timeout/i.test(error.message)) return "Зажмите BOOT, нажмите RESET, отпустите BOOT и повторите.";
+  return error.message;
 }
 
-async function runFlash() {
-  if (!firmware) return;
-  flashBtn.disabled = true;
+$("flash").onclick = async () => {
+  if (busy || !serial || !kit || !$("confirm").checked) return;
+  const status = $("flash-status");
+  setBusy(true);
+  $("progress").value = 0;
+  status.dataset.kind = "";
+  status.textContent = "Выберите порт в окне браузера";
   try {
-    flashShow("Выберите порт устройства в окне браузера");
     const port = await navigator.serial.requestPort();
-    await flash(port, firmware, firmwareChip, {
-      onStatus: (text) => flashShow(text),
-      onProgress: (value) => {
-        progress.hidden = false;
-        progress.value = value;
-      },
-      onLog: (text) => logLine(text),
+    await flash(port, kit.usb.data, kit.profile.board, {
+      onStatus: text => { status.textContent = text; },
+      onProgress: value => { $("progress").value = value; },
+      onLog: text => { $("log").append(text); },
     });
-    flashShow("Готово. Перезагрузите устройство", "ok");
+    status.textContent = "Прошивка записана и проверена. Если плата не запустилась, нажмите RESET.";
+    status.dataset.kind = "ok";
+    $("setup").open = true;
   } catch (error) {
-    console.error(error);
-    flashShow(`Ошибка прошивки: ${error.cause?.message ?? error.message}`, "bad");
+    status.textContent = explain(error);
+    status.dataset.kind = "bad";
   } finally {
-    flashBtn.disabled = false;
+    $("confirm").checked = false;
+    setBusy(false);
   }
-}
+};
 
-$("token").value = localStorage.getItem("github-token") ?? "";
-form.addEventListener("submit", runBuild);
-flashBtn.addEventListener("click", runFlash);
+$("tls").onchange = () => {
+  if (["1883", "8883"].includes($("port").value)) $("port").value = $("tls").checked ? "8883" : "1883";
+};
 
-if (!("serial" in navigator)) {
-  show("Этот браузер не умеет работать с USB. Откройте страницу в Chrome или Edge", "bad");
+$("settings").onsubmit = async event => {
+  event.preventDefault();
+  if (busy || !serial || !kit || $("setup").hidden) return;
+  const status = $("setup-status");
+  const settings = {
+    ssid: $("ssid").value, wifiPassword: $("wifi-password").value,
+    host: $("host").value.trim(), port: $("port").value, user: $("user").value,
+    mqttPassword: $("mqtt-password").value, tls: $("tls").checked,
+  };
+  setBusy(true);
+  status.dataset.kind = "";
+  try {
+    settingsFrame(settings);
+    status.textContent = "Выберите ту же плату. Проверяю поддержку локальной настройки…";
+    const port = await navigator.serial.requestPort();
+    await provision(port, kit.profile.board, settings);
+    status.textContent = "Плата приняла настройки. После перезапуска проверьте подключение.";
+    status.dataset.kind = "ok";
+    $("settings").reset();
+  } catch (error) {
+    status.textContent = explain(error);
+    status.dataset.kind = "bad";
+  } finally {
+    $("wifi-password").value = $("mqtt-password").value = "";
+    setBusy(false);
+  }
+};
+
+$("confirm").onchange = () => setBusy(false);
+$("copy").onclick = () => {
+  selected.clear();
+  for (const key of presets[preset].features) selected.add(key);
+  $("name").value = $("teleperiod").value = $("search").value = "";
+  $("teleperiod").setCustomValidity("");
+  mode = "custom";
+  renderFeatures();
+  refresh();
+};
+$("search").oninput = renderFeatures;
+$("name").oninput = refresh;
+$("teleperiod").oninput = () => {
+  const value = Number($("teleperiod").value);
+  $("teleperiod").setCustomValidity(value > 0 && value < 10 ? "Укажите 0 или от 10 до 3600" : "");
+  refresh();
+};
+for (const button of document.querySelectorAll("[data-mode]")) {
+  button.onclick = () => { mode = button.dataset.mode; refresh(); };
 }
+for (const button of document.querySelectorAll("[data-board]")) {
+  button.onclick = () => {
+    board = button.dataset.board;
+    for (const key of selected) if (features[key].board && features[key].board !== board) selected.delete(key);
+    renderFeatures();
+    refresh();
+  };
+}
+window.addEventListener("beforeunload", event => { if (busy) event.preventDefault(); });
+$("preview").hidden = !preview;
+makeCards();
+renderFeatures();
+refresh();

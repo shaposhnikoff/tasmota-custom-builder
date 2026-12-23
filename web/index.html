@@ -3,66 +3,109 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://api.github.com https://github.com https://objects.githubusercontent.com; img-src data:; form-action 'none'; base-uri 'none'">
-  <title>Конструктор Tasmota</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://api.github.com https://*.blob.core.windows.net https://*.actions.githubusercontent.com https://objects.githubusercontent.com; img-src data:; form-action 'none'; base-uri 'none'">
+  <title>Tasmota · Сборка и прошивка</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="style.css">
   <script type="module" src="app.js"></script>
 </head>
 <body>
 <main>
   <header>
-    <h1>Конструктор Tasmota</h1>
-    <p>Соберите свою прошивку Tasmota и запишите её на устройство прямо из браузера.</p>
+    <div class="brand"><svg aria-hidden="true" viewBox="0 0 40 40" width="38" height="38" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="8" y="8" width="24" height="24" rx="5"/><path d="M14 8V2M20 8V2M26 8V2M14 38v-6M20 38v-6M26 38v-6M8 14H2M8 20H2M8 26H2M38 14h-6M38 20h-6M38 26h-6M14 16h12M20 16v10"/></svg><h1>Tasmota</h1><span class="version">v16.1.0</span></div>
+    <a href="https://github.com/shaposhnikoff/tasmota-custom-builder" target="_blank" rel="noopener">GitHub ↗</a>
   </header>
-
-  <form id="form" novalidate autocomplete="off">
-    <fieldset>
-      <h2>Параметры сборки</h2>
-      <div class="row">
-        <div class="field">
-          <label for="board">Чип</label>
-          <select id="board" name="board">
-            <option value="esp32" selected>ESP32 (tasmota32)</option>
-            <option value="esp8266">ESP8266 (tasmota)</option>
-          </select>
-        </div>
+  <div id="preview" hidden>Предпросмотр · Выберите профиль или откройте ZIP. Запуск сборки станет доступен после слияния PR.</div>
+  <form id="form" autocomplete="off">
+    <fieldset id="controls">
+      <div class="tabs" id="tabs">
+        <button type="button" data-mode="preset" aria-pressed="true">Готовые профили</button>
+        <button type="button" data-mode="custom" aria-pressed="false">Конструктор</button>
+        <button type="button" data-mode="zip" aria-pressed="false">Из ZIP</button>
       </div>
-      <div class="row">
-        <label class="check"><input type="checkbox" id="mqtt_tls" name="mqtt_tls"> MQTT через TLS</label>
-        <label class="check"><input type="checkbox" id="berry" name="berry"> Скрипты Berry</label>
+      <div id="configure" class="layout">
+        <section>
+          <div class="line"><h2>Плата</h2><div class="switch" id="boards">
+            <button type="button" data-board="esp32" aria-pressed="true">ESP32</button>
+            <button type="button" data-board="esp8266" aria-pressed="false">ESP8266</button>
+          </div></div>
+          <p class="sub" id="board-hint"></p>
+          <div id="presets"></div>
+          <div id="custom" hidden>
+            <div class="line"><h2>Дополнения</h2><span id="count" class="sub"></span></div>
+            <input id="search" type="search" aria-label="Найти модуль" placeholder="Найти датчик, драйвер или USE_…">
+            <div id="features"></div>
+            <p class="sub" id="nothing" hidden>Нет совпадений. Попробуйте название чипа или драйвера.</p>
+          </div>
+        </section>
+        <aside>
+          <h2 id="title"></h2>
+          <p class="eyebrow">В базовой прошивке</p>
+          <p>Wi-Fi, веб-интерфейс, OTA, MQTT с TLS, GPIO, реле, Rules и таймеры</p>
+          <p class="sub" id="mandatory"></p>
+          <p class="eyebrow">Дополнительно</p>
+          <div id="extras"></div>
+          <button id="copy" type="button">Открыть в конструкторе →</button>
+          <div id="save-fields" hidden>
+            <label for="teleperiod">TelePeriod, с</label>
+            <input id="teleperiod" type="number" min="0" max="3600" placeholder="По умолчанию">
+            <p class="sub">0 отключает телеметрию. Интервал от 10 до 3600 с.</p>
+            <label for="name">Имя профиля в репозитории</label>
+            <input id="name" maxlength="40" pattern="[a-z0-9][a-z0-9_\-]{0,39}" title="Строчные латинские буквы, цифры, дефис или подчёркивание" placeholder="Например, garden-sensor">
+            <p class="sub">При прямой сборке с именем JSON сохранится в новой публичной ветке. Без имени — разовая сборка.</p>
+          </div>
+          <hr>
+          <p class="sub">Сборку запускает только владелец репозитория. Для прямого запуска нужен токен GitHub с правом записи Actions. Страница его не сохраняет.</p>
+          <label for="token">Токен GitHub</label>
+          <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…">
+          <button class="primary" id="build" type="submit">Собрать</button>
+          <button id="issue" type="button">Через GitHub без токена ↗</button>
+          <p class="sub">Откроется заполненная публичная Issue. Сборка начнётся сразу после её создания владельцем. Wi-Fi и MQTT настраиваются отдельно по USB.</p>
+        </aside>
       </div>
+      <section id="import" hidden>
+        <h2>Прошить готовую сборку</h2>
+        <p>Скачайте ZIP из раздела Artifacts своей сборки в <a href="https://github.com/shaposhnikoff/tasmota-custom-builder/actions/workflows/build.yml" target="_blank" rel="noopener">GitHub Actions ↗</a> и откройте его здесь. Нужен архив целиком, с профилем и SHA-256. Выбирайте только доверенные сборки.</p>
+        <input type="file" id="archive" accept=".zip" aria-label="Архив прошивки">
+      </section>
     </fieldset>
-
-    <fieldset>
-      <h2>GitHub</h2>
-      <p class="note">Для запуска сборки нужен персональный токен с правами <code>workflow</code>. Он хранится только в вашем браузере и никуда не отправляется, кроме GitHub API.</p>
-      <div class="row">
-        <div class="field">
-          <label for="token">Personal access token</label>
-          <input id="token" name="token" type="password" autocomplete="off" spellcheck="false" placeholder="ghp_…">
-        </div>
-      </div>
-    </fieldset>
-
-    <button id="build" type="submit">Собрать</button>
   </form>
-
-  <section aria-label="Ход сборки">
-    <progress id="progress" max="1" value="0" hidden></progress>
-    <p id="status" role="status"></p>
-    <details>
-      <summary>Журнал</summary>
-      <pre id="log"></pre>
-    </details>
+  <section id="result" hidden>
+    <div class="line"><h2 id="status" role="status"></h2><a id="run" hidden target="_blank" rel="noopener">Журнал Actions ↗</a></div>
+    <progress id="progress" max="1" hidden></progress>
+    <div id="ready" hidden>
+      <p id="info"></p>
+      <div id="downloads"></div>
+      <a id="saved" hidden target="_blank" rel="noopener">Сохранённый профиль ↗</a>
+      <details><summary>Флаги прошивки</summary><pre id="flags"></pre></details>
+      <p id="support" class="sub"></p>
+      <label class="check" id="warning"><input type="checkbox" id="confirm">Понимаю, что запись через USB заменит прошивку и может сбросить настройки.</label>
+      <button type="button" id="flash" class="primary" disabled>Подключить и прошить</button>
+      <p id="flash-status" role="status"></p>
+      <details id="setup" hidden>
+        <summary>Настроить Wi-Fi и MQTT по USB</summary>
+        <p class="sub">Для платы с прошивкой этого конструктора. После прошивки дождитесь перезагрузки и выберите тот же порт. Данные передаются по кабелю без шифрования, вне GitHub. Используйте только доверенную плату. Пустой блок оставляет его настройки без изменений.</p>
+        <form id="settings" autocomplete="off">
+          <fieldset id="private-fields">
+            <div class="options">
+              <div><label for="ssid">Имя Wi-Fi</label><input id="ssid" autocomplete="off" spellcheck="false" maxlength="32"></div>
+              <div><label for="wifi-password">Пароль Wi-Fi</label><input id="wifi-password" type="password" maxlength="63" autocomplete="new-password"></div>
+              <div><label for="host">Сервер MQTT</label><input id="host" autocomplete="off" spellcheck="false" maxlength="128"></div>
+              <div><label for="port">Порт MQTT</label><input id="port" type="number" value="8883" min="2" max="65535"></div>
+              <div><label for="user">Логин MQTT</label><input id="user" autocomplete="off" spellcheck="false" maxlength="64"></div>
+              <div><label for="mqtt-password">Пароль MQTT</label><input id="mqtt-password" type="password" maxlength="64" autocomplete="new-password"></div>
+            </div>
+            <label class="check"><input id="tls" type="checkbox" checked>Использовать MQTT TLS</label>
+            <p class="sub">При смене сервера пустые логин и пароль удалят прежние учётные данные MQTT. После применения плата перезагрузится.</p>
+            <button type="submit" class="primary">Передать настройки по USB</button>
+          </fieldset>
+        </form>
+        <p id="setup-status" role="status"></p>
+      </details>
+      <details><summary>Журнал USB</summary><pre id="log"></pre></details>
+    </div>
   </section>
-
-  <section id="flash-section" hidden>
-    <button id="flash" type="button">Подключить и прошить</button>
-    <p id="flash-status" role="status"></p>
-  </section>
-
-  <footer id="version"></footer>
+  <footer>Для записи по USB используйте Chrome или Edge на компьютере. Для обновления через веб-интерфейс устройства скачайте файл OTA.</footer>
 </main>
 </body>
 </html>

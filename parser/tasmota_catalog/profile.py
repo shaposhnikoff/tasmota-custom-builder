@@ -12,6 +12,7 @@ from .preflight import check_profile
 from .rules import terms
 
 BOARDS = {"esp32", "esp8266"}
+REGISTRY = json.loads((Path(__file__).parents[1] / "presets.json").read_text())
 FIELDS = {"Sensors", "Features", "Enable", "Disable", "TelePeriod"}
 FLAG = re.compile(r"USE_[A-Za-z0-9_]+")
 CHECK = re.compile(r"- \[([ xX])\] [^\n]+ \((USE_[A-Za-z0-9_]+)\)")
@@ -20,7 +21,8 @@ CHECK = re.compile(r"- \[([ xX])\] [^\n]+ \((USE_[A-Za-z0-9_]+)\)")
 def sections(body: str) -> dict[str, str]:
     """Validate stable Markdown headings and distinguish unset fields."""
     parts = re.split(r"^### (.+?)\s*$", body.replace("\r\n", "\n"), flags=re.M)
-    if parts[0].strip() or len(parts) != 1 + 2 * len(FIELDS) or set(parts[1::2]) != FIELDS:
+    expected = {"Preset", "Enable", "TelePeriod"} if "Preset" in parts[1::2] else FIELDS
+    if parts[0].strip() or len(parts) != 1 + 2 * len(expected) or set(parts[1::2]) != expected:
         raise ValueError("missing, unexpected or duplicate form heading")
     return {
         k: "" if v.strip() == "_No response_" else v.strip()
@@ -33,16 +35,66 @@ def flags(text: str) -> list[str]:
     return [item.strip() for item in text.split(",")] if text else []
 
 
+def browser_profile(inputs: dict, version: str) -> dict:
+    """Limit browser requests to published presets and board-compatible switches."""
+    board, preset = inputs["board"], inputs["preset"]
+    enabled = flags(inputs.get("features", ""))
+    if board not in BOARDS or set(inputs) - {
+        "board",
+        "preset",
+        "features",
+        "teleperiod",
+        "save_as",
+    }:
+        raise ValueError("unexpected build inputs")
+    save = inputs.get("save_as", "")
+    if save and not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,39}", save):
+        raise ValueError("invalid profile name")
+    period = inputs.get("teleperiod", "")
+    if period and (
+        not re.fullmatch(r"[0-9]{1,4}", period)
+        or not (int(period) == 0 or 10 <= int(period) <= 3600)
+    ):
+        raise ValueError("TelePeriod must be 0 or 10..3600")
+    if preset != "custom":
+        if preset not in REGISTRY["presets"] or enabled or save or period:
+            raise ValueError("expected an unmodified preset")
+        enabled = REGISTRY["presets"][preset]["features"]
+    for name in enabled:
+        option = REGISTRY["features"].get(name)
+        if not option or option.get("board", board) != board:
+            raise ValueError(f"unsupported selection for {board}")
+    return {
+        "schemaVersion": 2,
+        "version": version,
+        "board": board,
+        "preset": preset,
+        "enable": enabled,
+        "disable": [],
+        "settings": {"TELE_PERIOD": int(period)} if period else {},
+    }
+
+
 def read_issue(event: dict, version: str) -> dict:
-    """Accept only a repository owner's own issue and edits."""
-    owner = event["repository"]["owner"]["login"]
+    """Only the repository owner can use a GitHub Issue to compile firmware."""
     issue = event["issue"]
-    if not owner or owner != event["sender"]["login"] or owner != issue["user"]["login"]:
+    owner = event["repository"]["owner"]["login"]
+    if not owner or issue["user"]["login"] != owner or event["sender"]["login"] != owner:
         raise ValueError("only the repository owner may request a build")
     match = re.match(r"^\[firmware:(esp32|esp8266)\](?:\s|$)", issue["title"])
     if not match:
         raise ValueError("invalid board prefix")
     fields = sections(issue["body"] or "")
+    if "Preset" in fields:
+        return browser_profile(
+            {
+                "board": match[1],
+                "preset": fields["Preset"],
+                "features": fields["Enable"],
+                "teleperiod": fields["TelePeriod"],
+            },
+            version,
+        )
     enabled = flags(fields["Enable"])
     for heading in ("Sensors", "Features"):
         for row in fields[heading].splitlines():
@@ -57,7 +109,8 @@ def read_issue(event: dict, version: str) -> dict:
     if period and not re.fullmatch(r"[0-9]{1,4}", period):
         raise ValueError("TelePeriod must be a decimal integer")
     return {
-        "schemaVersion": 1,
+        "schemaVersion": 2,
+        "preset": "custom",
         "version": version,
         "board": match[1],
         "enable": enabled,
@@ -67,11 +120,16 @@ def read_issue(event: dict, version: str) -> dict:
 
 
 def validate_keys(profile: dict, catalog: dict) -> None:
-    """Check the complete profile shape again at the merge boundary."""
-    if set(profile) != {"schemaVersion", "version", "board", "enable", "disable", "settings"}:
-        raise ValueError("unexpected profile keys")
-    if type(profile["schemaVersion"]) is not int or profile["schemaVersion"] != 1:
+    """Check the complete profile shape again before compilation."""
+    keys = {"schemaVersion", "version", "board", "enable", "disable", "settings"}
+    if type(profile["schemaVersion"]) is not int or profile["schemaVersion"] not in (1, 2):
         raise ValueError("unsupported profile schema")
+    if profile["schemaVersion"] == 2:
+        keys.add("preset")
+        if profile["preset"] != "custom" and profile["preset"] not in REGISTRY["presets"]:
+            raise ValueError("unknown preset")
+    if set(profile) != keys:
+        raise ValueError("unexpected profile keys")
     if profile["board"] not in BOARDS or profile["version"] != catalog["version"]:
         raise ValueError("unsupported board or version")
     settings = profile["settings"]
@@ -106,6 +164,10 @@ def normalize(profile: dict, catalog: dict) -> dict:
     validate_keys(profile, catalog)
     options = catalog["options"]
     enabled, disabled = set(profile["enable"]), set(profile["disable"])
+    lean = profile["schemaVersion"] == 2
+    if lean:
+        enabled.update(set(REGISTRY["base"]) - disabled)
+        enabled.update(REGISTRY["required"][profile["board"]])
     pending = list(enabled)
     for name in disabled:
         check_flag(name, options.get(name, {}), profile["board"])
@@ -113,7 +175,10 @@ def normalize(profile: dict, catalog: dict) -> dict:
         name = pending.pop()
         option = options.get(name, {})
         check_flag(name, option, profile["board"])
-        for dependency in option.get("requires", []):
+        dependencies = set(option.get("requires", []))
+        if lean:
+            dependencies.update(option.get("implies", []))
+        for dependency in dependencies:
             if dependency not in enabled:
                 enabled.add(dependency)
                 pending.append(dependency)
@@ -122,7 +187,7 @@ def normalize(profile: dict, catalog: dict) -> dict:
             raise ValueError(f"{name} is both required and disabled")
         for conflict in options[name].get("conflicts", []):
             if conflict in enabled or (
-                conflict not in disabled and options[conflict].get("default")
+                not lean and conflict not in disabled and options[conflict].get("default")
             ):
                 raise ValueError(f"{name} conflicts with {conflict}")
         if set(options[name].get("implies", [])) & disabled:
@@ -130,10 +195,24 @@ def normalize(profile: dict, catalog: dict) -> dict:
     return profile | {"enable": sorted(enabled), "disable": sorted(disabled)}
 
 
-def render(profile: dict) -> str:
+def render(profile: dict, catalog: dict | None = None) -> str:
     """Render only validated identifiers and bounded integers."""
     lines = ["#ifndef _USER_CONFIG_OVERRIDE_H_", "#define _USER_CONFIG_OVERRIDE_H_"]
-    for name in profile["disable"]:
+    disabled = set(profile["disable"])
+    if profile.get("schemaVersion") == 2:
+        if not catalog:
+            raise ValueError("a catalog is required to reset board defaults")
+        # The ESP32 bundle would re-enable its drivers after this override.
+        lines.extend(["#undef FIRMWARE_TASMOTA32", "#undef ROTARY_V1"])
+        disabled.update(
+            name
+            for name, field in catalog["options"].items()
+            if FLAG.fullmatch(name)
+            and field["type"] == "feature"
+            and any(v["enabled"] for v in field["variants"])
+            and name not in profile["enable"]
+        )
+    for name in sorted(disabled):
         lines.append(f"#undef {name}")
     for name in profile["enable"]:
         lines.extend([f"#ifndef {name}", f"#define {name}", "#endif"])
@@ -145,7 +224,7 @@ def render(profile: dict) -> str:
 def main() -> None:
     """Read a GitHub event or an approved JSON file and write only the requested output."""
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("command", choices=("issue", "header"))
+    cli.add_argument("command", choices=("issue", "dispatch", "header"))
     cli.add_argument("source", type=Path)
     cli.add_argument("payload", type=Path)
     cli.add_argument("--overrides", type=Path, help="Reviewed YAML metadata")
@@ -159,14 +238,17 @@ def main() -> None:
         ):
             raise ValueError("a versioned Tasmota source tree with feature guards is required")
         data = json.loads(args.payload.read_text())
-        from_issue = args.command == "issue"
-        profile = normalize(read_issue(data, catalog["version"]) if from_issue else data, catalog)
-        if not from_issue and profile != data:
+        if args.command == "issue":
+            data = read_issue(data, catalog["version"])
+        elif args.command == "dispatch":
+            data = browser_profile(data["inputs"], catalog["version"])
+        profile = normalize(data, catalog)
+        if args.command == "header" and profile != data:
             raise ValueError("review the sorted, fully expanded profile")
-        header = render(profile)
+        header = render(profile, catalog)
         if args.check:
             check_profile(args.source, profile, header)
-        print(json.dumps(profile, indent=2) if from_issue else header.rstrip())
+        print(header.rstrip() if args.command == "header" else json.dumps(profile, indent=2))
     except (KeyError, TypeError, OSError, ValueError, yaml.YAMLError) as exc:
         cli.error(str(exc))
 
