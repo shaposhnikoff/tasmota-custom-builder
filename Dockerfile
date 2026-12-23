@@ -1,19 +1,26 @@
 FROM python:3.12-slim
+COPY --from=ghcr.io/astral-sh/uv:0.13.6 /uv /usr/local/bin/uv
 
-# git is needed by PlatformIO's dependency manager.
+# PlatformIO installs toolchains from Git and compressed archives.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends git \
+    && apt-get install -y --no-install-recommends git build-essential unzip xz-utils \
     && rm -rf /var/lib/apt/lists/*
 
-RUN pip install --no-cache-dir platformio==6.1.18
+RUN uv pip install --system --no-cache platformio==6.2.0 \
+    && useradd --create-home --uid 1001 builder \
+    && mkdir /project && chown builder:builder /project
 
-# Warm up ~/.platformio with the ESP32 and ESP8266 toolchains + frameworks that
-# Tasmota v16.1.0 uses. The actual compile result is discarded; only the
-# downloaded packages (in /root/.platformio) are kept in the image.
+# Match the GitHub-hosted runner's workspace owner and reuse its toolchain cache.
+USER builder
+WORKDIR /project
+
+# Only publish an image if both pinned targets build usable firmware artifacts.
 RUN git clone --depth 1 --branch v16.1.0 https://github.com/arendst/Tasmota.git /tmp/tasmota \
     && cd /tmp/tasmota \
-    && (pio run -e tasmota32 || true) \
-    && (pio run -e tasmota || true) \
+    && touch tasmota/user_config_override.h \
+    && pio run -e tasmota32 \
+    && test -s build_output/firmware/tasmota32.bin \
+    && test -s build_output/firmware/tasmota32.factory.bin \
+    && pio run -e tasmota \
+    && test -s build_output/firmware/tasmota.bin \
     && rm -rf /tmp/tasmota
-
-WORKDIR /project
