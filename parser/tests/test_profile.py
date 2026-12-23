@@ -8,6 +8,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tasmota_catalog.profile import REGISTRY
+
 ROOT = Path(__file__).resolve().parents[2]
 BODY = """### Sensors
 
@@ -38,6 +40,15 @@ HEADER = """#define TELE_PERIOD 300 // [TelePeriod] Telemetry (0 = disable, 10 -
 //#define USE_MQTT_TLS
 #define USE_IR_REMOTE
 #define USE_RULES
+#define USE_WEBSERVER
+#define USE_UNISHOX_COMPRESSION
+#define USE_TIMERS
+#define USE_TIMERS_WEB
+#define USE_MQTT_TLS_ECDSA
+#define USE_MQTT_TLS_SHA384
+//#define USE_PING
+//#define USE_SPI
+//#define USE_SDCARD
 //#define USE_SCRIPT
 #ifdef ESP32
 #define USE_BERRY
@@ -98,7 +109,7 @@ def test_issue_round_trip(tree: Path) -> None:
     assert issue.returncode == 0, issue.stderr
     profile = json.loads(issue.stdout)
     assert profile["board"] == "esp8266"
-    assert profile["enable"] == ["USE_BME68X", "USE_BMP", "USE_I2C", "USE_MQTT_TLS"]
+    assert set(profile["enable"]) == set(REGISTRY["base"]) | {"USE_BME68X", "USE_BMP", "USE_I2C"}
     assert profile["disable"] == ["USE_IR_REMOTE"]
     result = cli(tree, "header", profile)
     assert result.returncode == 0, result.stderr
@@ -165,4 +176,6 @@ def test_real_form_fields_match_parser(tree: Path, board: str) -> None:
         sections.append(f"### {attrs['label']}\n\n{value}")
     result = cli(tree, "issue", event("\r\n\r\n".join(sections), board))
     assert result.returncode == 0, result.stderr
-    assert json.loads(result.stdout)["enable"] == []
+    assert set(json.loads(result.stdout)["enable"]) == set(
+        REGISTRY["base"] + REGISTRY["required"][board]
+    )

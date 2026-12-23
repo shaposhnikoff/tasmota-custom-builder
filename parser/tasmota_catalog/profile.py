@@ -12,6 +12,7 @@ from .preflight import check_profile
 from .rules import terms
 
 BOARDS = {"esp32", "esp8266"}
+REGISTRY = json.loads((Path(__file__).parents[1] / "presets.json").read_text())
 FIELDS = {"Sensors", "Features", "Enable", "Disable", "TelePeriod"}
 FLAG = re.compile(r"USE_[A-Za-z0-9_]+")
 CHECK = re.compile(r"- \[([ xX])\] [^\n]+ \((USE_[A-Za-z0-9_]+)\)")
@@ -31,6 +32,32 @@ def sections(body: str) -> dict[str, str]:
 def flags(text: str) -> list[str]:
     """Read comma-separated macro names, never raw C or shell fragments."""
     return [item.strip() for item in text.split(",")] if text else []
+
+
+def read_dispatch(event: dict, version: str) -> dict:
+    """Limit immediate builds to published presets and browser switches."""
+    inputs = event["inputs"]
+    board, preset = inputs["board"], inputs["preset"]
+    enabled = flags(inputs.get("features", ""))
+    if board not in BOARDS or set(inputs) - {"board", "preset", "features"}:
+        raise ValueError("unexpected build inputs")
+    if preset != "custom":
+        if preset not in REGISTRY["presets"] or enabled:
+            raise ValueError("expected an unmodified preset")
+        enabled = REGISTRY["presets"][preset]["features"]
+    for name in enabled:
+        option = REGISTRY["features"].get(name)
+        if not option or option.get("board", board) != board:
+            raise ValueError(f"unsupported selection for {board}")
+    return {
+        "schemaVersion": 2,
+        "version": version,
+        "board": board,
+        "preset": preset,
+        "enable": enabled,
+        "disable": [],
+        "settings": {},
+    }
 
 
 def read_issue(event: dict, version: str) -> dict:
@@ -57,7 +84,8 @@ def read_issue(event: dict, version: str) -> dict:
     if period and not re.fullmatch(r"[0-9]{1,4}", period):
         raise ValueError("TelePeriod must be a decimal integer")
     return {
-        "schemaVersion": 1,
+        "schemaVersion": 2,
+        "preset": "custom",
         "version": version,
         "board": match[1],
         "enable": enabled,
@@ -68,10 +96,15 @@ def read_issue(event: dict, version: str) -> dict:
 
 def validate_keys(profile: dict, catalog: dict) -> None:
     """Check the complete profile shape again at the merge boundary."""
-    if set(profile) != {"schemaVersion", "version", "board", "enable", "disable", "settings"}:
-        raise ValueError("unexpected profile keys")
-    if type(profile["schemaVersion"]) is not int or profile["schemaVersion"] != 1:
+    keys = {"schemaVersion", "version", "board", "enable", "disable", "settings"}
+    if type(profile["schemaVersion"]) is not int or profile["schemaVersion"] not in (1, 2):
         raise ValueError("unsupported profile schema")
+    if profile["schemaVersion"] == 2:
+        keys.add("preset")
+        if profile["preset"] != "custom" and profile["preset"] not in REGISTRY["presets"]:
+            raise ValueError("unknown preset")
+    if set(profile) != keys:
+        raise ValueError("unexpected profile keys")
     if profile["board"] not in BOARDS or profile["version"] != catalog["version"]:
         raise ValueError("unsupported board or version")
     settings = profile["settings"]
@@ -106,6 +139,10 @@ def normalize(profile: dict, catalog: dict) -> dict:
     validate_keys(profile, catalog)
     options = catalog["options"]
     enabled, disabled = set(profile["enable"]), set(profile["disable"])
+    lean = profile["schemaVersion"] == 2
+    if lean:
+        enabled.update(set(REGISTRY["base"]) - disabled)
+        enabled.update(REGISTRY["required"][profile["board"]])
     pending = list(enabled)
     for name in disabled:
         check_flag(name, options.get(name, {}), profile["board"])
@@ -113,7 +150,10 @@ def normalize(profile: dict, catalog: dict) -> dict:
         name = pending.pop()
         option = options.get(name, {})
         check_flag(name, option, profile["board"])
-        for dependency in option.get("requires", []):
+        dependencies = set(option.get("requires", []))
+        if lean:
+            dependencies.update(option.get("implies", []))
+        for dependency in dependencies:
             if dependency not in enabled:
                 enabled.add(dependency)
                 pending.append(dependency)
@@ -122,7 +162,7 @@ def normalize(profile: dict, catalog: dict) -> dict:
             raise ValueError(f"{name} is both required and disabled")
         for conflict in options[name].get("conflicts", []):
             if conflict in enabled or (
-                conflict not in disabled and options[conflict].get("default")
+                not lean and conflict not in disabled and options[conflict].get("default")
             ):
                 raise ValueError(f"{name} conflicts with {conflict}")
         if set(options[name].get("implies", [])) & disabled:
@@ -130,10 +170,24 @@ def normalize(profile: dict, catalog: dict) -> dict:
     return profile | {"enable": sorted(enabled), "disable": sorted(disabled)}
 
 
-def render(profile: dict) -> str:
+def render(profile: dict, catalog: dict | None = None) -> str:
     """Render only validated identifiers and bounded integers."""
     lines = ["#ifndef _USER_CONFIG_OVERRIDE_H_", "#define _USER_CONFIG_OVERRIDE_H_"]
-    for name in profile["disable"]:
+    disabled = set(profile["disable"])
+    if profile.get("schemaVersion") == 2:
+        if not catalog:
+            raise ValueError("a catalog is required to reset board defaults")
+        # The ESP32 bundle would re-enable its drivers after this override.
+        lines.extend(["#undef FIRMWARE_TASMOTA32", "#undef ROTARY_V1"])
+        disabled.update(
+            name
+            for name, field in catalog["options"].items()
+            if FLAG.fullmatch(name)
+            and field["type"] == "feature"
+            and any(v["enabled"] for v in field["variants"])
+            and name not in profile["enable"]
+        )
+    for name in sorted(disabled):
         lines.append(f"#undef {name}")
     for name in profile["enable"]:
         lines.extend([f"#ifndef {name}", f"#define {name}", "#endif"])
@@ -145,7 +199,7 @@ def render(profile: dict) -> str:
 def main() -> None:
     """Read a GitHub event or an approved JSON file and write only the requested output."""
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("command", choices=("issue", "header"))
+    cli.add_argument("command", choices=("issue", "dispatch", "header"))
     cli.add_argument("source", type=Path)
     cli.add_argument("payload", type=Path)
     cli.add_argument("--overrides", type=Path, help="Reviewed YAML metadata")
@@ -159,14 +213,17 @@ def main() -> None:
         ):
             raise ValueError("a versioned Tasmota source tree with feature guards is required")
         data = json.loads(args.payload.read_text())
-        from_issue = args.command == "issue"
-        profile = normalize(read_issue(data, catalog["version"]) if from_issue else data, catalog)
-        if not from_issue and profile != data:
+        if args.command == "issue":
+            data = read_issue(data, catalog["version"])
+        elif args.command == "dispatch":
+            data = read_dispatch(data, catalog["version"])
+        profile = normalize(data, catalog)
+        if args.command == "header" and profile != data:
             raise ValueError("review the sorted, fully expanded profile")
-        header = render(profile)
+        header = render(profile, catalog)
         if args.check:
             check_profile(args.source, profile, header)
-        print(json.dumps(profile, indent=2) if from_issue else header.rstrip())
+        print(header.rstrip() if args.command == "header" else json.dumps(profile, indent=2))
     except (KeyError, TypeError, OSError, ValueError, yaml.YAMLError) as exc:
         cli.error(str(exc))
 

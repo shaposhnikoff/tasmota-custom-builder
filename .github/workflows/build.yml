@@ -1,75 +1,37 @@
 name: Build Tasmota
+run-name: Tasmota · ${{ inputs.board }} · ${{ inputs.preset }}
 
 on:
   workflow_dispatch:
     inputs:
       board:
-        description: "Chip / board"
+        description: Chip
         required: true
-        default: "esp32"
+        default: esp32
         type: choice
-        options:
-          - esp32
-          - esp8266
-      mqtt_tls:
-        description: "MQTT over TLS (USE_MQTT_TLS)"
-        required: false
-        default: false
-        type: boolean
-      berry:
-        description: "Berry scripting (USE_BERRY)"
-        required: false
-        default: false
-        type: boolean
+        options: [esp32, esp8266]
+      preset:
+        description: Firmware preset
+        required: true
+        default: basic
+        type: choice
+        options: [basic, thermometer, climate, lighting, energy, custom]
+      features:
+        description: Optional comma-separated browser switches for custom only
+        type: string
+        default: ""
 
 permissions:
-  contents: write
-
-concurrency:
-  group: build-${{ github.ref }}-${{ github.event.inputs.board }}-${{ github.event.inputs.mqtt_tls }}-${{ github.event.inputs.berry }}
-  cancel-in-progress: false
+  contents: read
+  packages: read
 
 jobs:
   build:
+    if: github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    env:
-      TASMOTA_ENV: ${{ github.event.inputs.board == 'esp8266' && 'tasmota' || 'tasmota32' }}
-      BIN_NAME: ${{ github.event.inputs.board == 'esp8266' && 'tasmota.bin' || 'tasmota32.bin' }}
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          repository: arendst/Tasmota
-          ref: v16.1.0
-
-      - name: Generate user_config_override.h
-        run: |
-          mkdir -p tasmota
-          {
-            echo '#ifndef _USER_CONFIG_OVERRIDE_H_'
-            echo '#define _USER_CONFIG_OVERRIDE_H_'
-            echo '#warning *** tasmota-custom-builder override ***'
-            if [ "${{ github.event.inputs.mqtt_tls }}" = "true" ]; then
-              echo '#define USE_MQTT_TLS'
-            fi
-            if [ "${{ github.event.inputs.berry }}" = "true" ]; then
-              echo '#define USE_BERRY'
-            fi
-            echo '#endif  // _USER_CONFIG_OVERRIDE_H_'
-          } > tasmota/user_config_override.h
-          cat tasmota/user_config_override.h
-
-      - name: Build
-        run: |
-          docker run --rm \
-            -v "$PWD:/project" -w /project \
-            ghcr.io/shaposhnikoff/tasmota-builder:v16.1.0 \
-            platformio run -e "$TASMOTA_ENV"
-
-      - name: Upload firmware
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: tasmota-${{ github.event.inputs.board }}-${{ github.event.inputs.mqtt_tls }}-${{ github.event.inputs.berry }}
-          path: build_output/firmware/${{ env.BIN_NAME }}
-          retention-days: 1
-          if-no-files-found: error
+          persist-credentials: false
+      - uses: ./.github/actions/compile

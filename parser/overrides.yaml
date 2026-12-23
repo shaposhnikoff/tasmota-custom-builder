@@ -11,6 +11,12 @@ USE_BH1750:
 USE_BERRY:
   title: Berry
   category: Scripting
+USE_LIGHT_PALETTE:
+  requires: [USE_LIGHT]
+USE_EXTENSION_MANAGER:
+  requires: [USE_BERRY, USE_WEBCLIENT_HTTPS]
+USE_MQTT_TLS_SHA384:
+  requires: [USE_MQTT_TLS_ECDSA]
 USE_MQTT_TLS:
   title: MQTT over TLS
   category: MQTT

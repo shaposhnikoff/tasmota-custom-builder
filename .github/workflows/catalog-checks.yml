@@ -4,6 +4,9 @@ on:
   pull_request:
     paths:
       - 'parser/**'
+      - 'web/**'
+      - '.github/actions/compile/**'
+      - '.github/workflows/build.yml'
       - '.github/ISSUE_TEMPLATE/firmware-*.yml'
       - '.github/workflows/catalog-checks.yml'
       - '.github/workflows/firmware-profile.yml'

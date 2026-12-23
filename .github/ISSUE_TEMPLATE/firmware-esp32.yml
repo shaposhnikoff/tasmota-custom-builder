@@ -6,7 +6,8 @@ body:
     attributes:
       value: |
         Keep the title prefix. Only the repository owner can request builds.
-        Unchecked options inherit Tasmota defaults. The profile and issue are public.
+        Base includes Web UI, OTA, Wi-Fi, MQTT TLS, GPIO, relays, Rules and timers.
+        Unchecked extras stay off unless required. This issue and profile are public.
         Never enter passwords, tokens, Wi-Fi credentials or raw header code.
   - type: checkboxes
     id: sensors
@@ -23,7 +24,7 @@ body:
     attributes:
       label: Features
       options:
-        - label: MQTT over TLS (USE_MQTT_TLS)
+        - label: Home Assistant discovery (USE_TASMOTA_DISCOVERY)
         - label: WS2812 (USE_WS2812)
         - label: Berry (USE_BERRY)
   - type: input

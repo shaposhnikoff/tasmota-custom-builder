@@ -19,8 +19,13 @@ flowchart TD
     Read --> Check{"Profile is canonical and passes header checks?"}
     Check -->|No| Reject
     Check -->|Yes| Header["Write user_config_override.h"]
+    Manual["Owner chooses board and preset or custom features"] --> Allow{"Valid preset or allowed options?"}
+    Allow -->|No| Reject
+    Allow -->|Yes| Profile["Resolve base, extras and dependencies"]
+    Data --> Profile
+    Profile --> Check
     Header --> Build["Compile pinned Tasmota in the GHCR builder"]
     Build --> Artifact["Upload firmware, checksums, JSON and override"]
 ```
 
-An unchecked box inherits the board default. An explicit disable is checked against the profile headers before PR creation and again on the merge commit.
+New profiles start with the working base. The override disables the stock driver bundle and resets unselected feature defaults. Schema 1 profiles preserve the original upstream defaults.

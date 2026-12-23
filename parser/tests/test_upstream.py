@@ -46,7 +46,7 @@ def test_all_form_switches(board: str) -> None:
         board == "esp32"
     )
     assert normalize(profile, catalog) == profile
-    check_profile(source, profile, render(profile))
+    check_profile(source, profile, render(profile, catalog))
 
 
 def test_board_specific_redefinitions() -> None:

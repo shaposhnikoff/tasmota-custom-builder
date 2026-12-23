@@ -30,4 +30,12 @@
 - [x] Separate profile preparation from the post-merge container build in `.github/workflows/firmware-profile.yml`.
 - [x] Validate the isolated header check and both issue forms against v16.1.0. Run `actionlint` for the workflows.
 
-The existing web form and its manual dispatch workflow remain independent. The live issue and merge events require the new workflow on the default branch.
+## 5. Presets and browser installation
+
+- [ ] Compare identical ESP32 builds before changing any flags. Check the cache and image digest.
+- [ ] Keep Wi-Fi, Web UI, OTA, GPIO, relays, MQTT TLS, Rules and timers. Check every preset against the two pinned board headers.
+- [ ] Use a shared registry for presets, browser options and validated dispatch inputs. Keep the owner merge gate for issues.
+- [ ] Compile on both targets. Record the effective switches, actual flash usage and hashes.
+- [ ] Check exact run selection, artifact integrity, chip compatibility and USB failure paths without writing to hardware.
+
+The stock form only emits positive defines. The stock ESP32 board header then enables its sensor bundle after the override. The expected result is a much smaller active switch set. Library compilation lines alone cannot establish what was linked.
