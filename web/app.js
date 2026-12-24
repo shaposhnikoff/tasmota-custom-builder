@@ -5,6 +5,7 @@ import { provision, settingsFrame } from "./settings.js";
 import { openFirmware, maxArchive } from "./firmware.js";
 import { flash } from "./flash.js";
 import { library, track } from "./library.js";
+import { setupMonitor } from "./monitor.js";
 
 const $ = id => document.getElementById(id);
 const preview = location.protocol === "file:";
@@ -15,6 +16,7 @@ let board = "esp32";
 let preset = "basic";
 let kit;
 let busy = false;
+let monitoring = false;
 const selected = new Set();
 const urls = [];
 
@@ -147,17 +149,27 @@ function ready(result) {
   download(usb === ota ? "Скачать BIN для USB и OTA" : "Скачать OTA", ota.name, ota.data);
   if (usb !== ota) download("Скачать Factory для USB", usb.name, usb.data);
   download("Профиль JSON", "profile.json", JSON.stringify(profile, null, 2));
-  $("warning").hidden = $("flash").hidden = $("setup").hidden = !serial;
+  $("warning").hidden = $("flash").hidden = $("setup").hidden = $("monitor-jump").hidden = !serial;
   $("support").textContent = serial
     ? "Подключите плату по USB. Сохраните резервную копию настроек. Полное стирание памяти отключено."
     : "Для прошивки откройте страницу в Chrome или Edge на компьютере с поддержкой Web Serial.";
 }
 
+function updateUsb() {
+  const locked = busy || monitoring;
+  $("confirm").disabled = $("private-fields").disabled = locked;
+  $("flash").disabled = locked || !serial || !kit || !$("confirm").checked;
+  if (!monitoring) $("monitor-connect").disabled = busy;
+  $("monitor-jump").textContent = monitoring
+    ? "Отключите серийный монитор, чтобы освободить порт ↑"
+    : "Открыть серийный монитор ↑";
+}
+
 function setBusy(value) {
   busy = value;
   $("recent").disabled = value;
-  $("controls").disabled = $("confirm").disabled = $("private-fields").disabled = value;
-  $("flash").disabled = value || !serial || !kit || !$("confirm").checked;
+  $("controls").disabled = value;
+  updateUsb();
   $("progress").hidden = !value;
 }
 
@@ -253,7 +265,7 @@ function explain(error) {
 }
 
 $("flash").onclick = async () => {
-  if (busy || !serial || !kit || !$("confirm").checked) return;
+  if (busy || monitoring || !serial || !kit || !$("confirm").checked) return;
   const status = $("flash-status");
   setBusy(true);
   $("progress").value = 0;
@@ -284,7 +296,7 @@ $("tls").onchange = () => {
 
 $("settings").onsubmit = async event => {
   event.preventDefault();
-  if (busy || !serial || !kit || $("setup").hidden) return;
+  if (busy || monitoring || !serial || !kit || $("setup").hidden) return;
   const status = $("setup-status");
   const settings = {
     ssid: $("ssid").value, wifiPassword: $("wifi-password").value,
@@ -310,7 +322,7 @@ $("settings").onsubmit = async event => {
   }
 };
 
-$("confirm").onchange = () => setBusy(false);
+$("confirm").onchange = updateUsb;
 $("copy").onclick = () => {
   selected.clear();
   for (const key of presets[preset].features) selected.add(key);
@@ -340,6 +352,11 @@ for (const button of document.querySelectorAll("[data-board]")) {
 }
 window.addEventListener("beforeunload", event => { if (busy) event.preventDefault(); });
 $("preview").hidden = !preview;
+setupMonitor(serial, active => {
+  monitoring = active;
+  if (active) $("confirm").checked = false;
+  updateUsb();
+});
 makeCards();
 renderFeatures();
 refresh();

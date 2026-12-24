@@ -25,6 +25,27 @@
     <p id="feed-note" role="status" class="sub"></p>
     <fieldset id="recent" hidden></fieldset>
   </section>
+  <details id="monitor">
+    <summary>Серийный монитор <span id="monitor-state" class="sub" role="status">Отключено</span></summary>
+    <div id="monitor-tools" hidden>
+      <div class="serial-toolbar">
+        <label for="monitor-speed">Скорость, бод</label>
+        <select id="monitor-speed">
+          <option>9600</option><option>19200</option><option>38400</option><option>57600</option>
+          <option>74880</option><option selected>115200</option><option>230400</option><option>460800</option><option>921600</option>
+        </select>
+        <button id="monitor-connect" type="button">Подключить</button>
+      </div>
+      <pre id="monitor-output" aria-label="Вывод платы" tabindex="0" dir="ltr"></pre>
+      <div class="serial-toolbar">
+        <label class="check"><input type="checkbox" id="monitor-follow" checked>Автопрокрутка</label>
+        <button type="button" id="monitor-pause" aria-pressed="false" disabled>Пауза</button>
+        <button type="button" id="monitor-clear" disabled>Очистить</button>
+        <button type="button" id="monitor-save" disabled>Скачать TXT</button>
+      </div>
+    </div>
+    <p class="sub" id="monitor-help">Только чтение. Tasmota обычно работает на 115200 бод. Журнал остаётся в этой вкладке и может содержать личные данные. Перед прошивкой или настройкой отключите монитор.</p>
+  </details>
   <form id="form" autocomplete="off">
     <fieldset id="controls">
       <div class="tabs" id="tabs">
@@ -92,6 +113,7 @@
       <label class="check" id="warning"><input type="checkbox" id="confirm">Понимаю, что запись через USB заменит прошивку и может сбросить настройки.</label>
       <button type="button" id="flash" class="primary" disabled>Подключить и прошить</button>
       <p id="flash-status" role="status"></p>
+      <button type="button" id="monitor-jump" hidden>Открыть серийный монитор ↑</button>
       <details id="setup" hidden>
         <summary>Настроить Wi-Fi и MQTT по USB</summary>
         <p class="sub">Для платы с прошивкой этого конструктора. После прошивки дождитесь перезагрузки и выберите тот же порт. Данные передаются по кабелю без шифрования, вне GitHub. Используйте только доверенную плату. Пустой блок оставляет его настройки без изменений.</p>
@@ -112,7 +134,7 @@
         </form>
         <p id="setup-status" role="status"></p>
       </details>
-      <details><summary>Журнал USB</summary><pre id="log"></pre></details>
+      <details><summary>Журнал прошивки USB</summary><pre id="log"></pre></details>
     </div>
   </section>
   <footer>Для записи по USB используйте Chrome или Edge на компьютере. Для обновления через веб-интерфейс устройства скачайте файл OTA.</footer>

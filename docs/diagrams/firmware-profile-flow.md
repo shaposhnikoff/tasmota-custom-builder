@@ -42,7 +42,10 @@ flowchart TD
     Index --> Choose["Select a ready build by run and attempt"]
     Choose --> Verify
     Zip["Open trusted local ZIP"] --> Verify
-    Verify --> Confirm{"USB write confirmed?"}
+    Verify --> Available{"Serial monitor disconnected?"}
+    Available -->|No| Stop["Disconnect monitor and release port"]
+    Stop --> Available
+    Available -->|Yes| Confirm{"USB write confirmed?"}
     Confirm -->|Yes| Detect["Identify chip and read JEDEC flash ID"]
     Detect -->|ESP8266| Length["Read 24 bits using the SPI_USR1 length field"]
     Detect -->|Other targets| Size{"Flash capacity detected?"}
@@ -53,6 +56,15 @@ flowchart TD
     Match -->|Yes| Flash["Write and verify factory image on ESP32 or tasmota.bin on ESP8266"]
     Confirm -->|Already installed| Local
     Flash --> Local{"User requested local settings and board replied to handshake?"}
+    Page["Open builder without a firmware selection"] --> Monitor["Open serial monitor"]
+    Flash --> Monitor
+    Monitor --> Connect["Choose speed and explicitly select a port"]
+    Connect --> Reader["Acquire read-only stream and lock flashing and setup"]
+    Reader --> Display["Decode UTF-8 and show bounded local log"]
+    Display -->|Pause| Buffer["Continue reading with the display frozen"]
+    Buffer -->|Resume| Display
+    Display -->|Save| File["Download visible text locally"]
+    Reader -->|Stop or unplug| Unlock["Release reader, close port and unlock USB actions"]
     Local -->|Yes| USB["Send Wi-Fi or MQTT over USB only and wait for acknowledgement"]
     Local -->|No| End["Finish without transmitting credentials"]
 ```

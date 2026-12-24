@@ -31,6 +31,19 @@ p { margin: 6px 0; }
 #expand[aria-expanded=true]::before { transform: rotate(90deg); }
 #reload, .activity a { color: var(--accent); font-size: .86rem; }
 #feed-note:empty { display: none; }
+#monitor { margin: 0 0 16px; padding: 14px 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
+#monitor summary { padding: 4px 0; }
+#monitor summary::marker { color: var(--accent); }
+#monitor-state { display: inline-block; margin-left: 10px; font-weight: 500; }
+.serial-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 14px 0; }
+.serial-toolbar label { margin: 0; }
+.serial-toolbar button, #monitor-speed { padding: 8px 12px; font: inherit; font-size: .9rem; color: inherit; background: #303337; border: 1px solid var(--line); border-radius: 8px; }
+.serial-toolbar button:hover:enabled, #monitor-jump { color: var(--accent); }
+#monitor-connect { background: var(--accent); color: var(--bg); font-weight: 700; }
+#monitor-jump { padding: 8px 0; text-align: left; }
+#monitor-output { background: #0c0d0e; color: #bfe7cc; border: 1px solid var(--line); border-radius: 10px; height: clamp(180px, 34vh, 420px); max-height: none; padding: 14px; overflow-wrap: anywhere; font: 13px/1.5 ui-monospace, monospace; resize: vertical; }
+#monitor-output:empty::before { content: "Здесь появятся сообщения с платы"; color: var(--muted); }
+#monitor-pause[aria-pressed=true] { color: var(--accent); }
 .activity, .build-row { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; }
 .build-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .build-row div, .activity strong { overflow-wrap: anywhere; min-width: 0; }
