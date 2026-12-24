@@ -43,8 +43,13 @@ flowchart TD
     Choose --> Verify
     Zip["Open trusted local ZIP"] --> Verify
     Verify --> Confirm{"USB write confirmed?"}
-    Confirm -->|Yes| Match{"Chip, cores and flash size compatible?"}
-    Match -->|No| Reject
+    Confirm -->|Yes| Detect["Identify chip and read JEDEC flash ID"]
+    Detect -->|ESP8266| Length["Read 24 bits using the SPI_USR1 length field"]
+    Detect -->|Other targets| Size{"Flash capacity detected?"}
+    Length --> Size
+    Size -->|No| Abort["Stop before writing and release the port"]
+    Size -->|Yes| Match{"Chip, cores and flash size compatible?"}
+    Match -->|No| Abort
     Match -->|Yes| Flash["Write and verify factory image on ESP32 or tasmota.bin on ESP8266"]
     Confirm -->|Already installed| Local
     Flash --> Local{"User requested local settings and board replied to handshake?"}
